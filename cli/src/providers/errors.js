@@ -21,6 +21,11 @@ export const ERROR_KINDS = {
   // Rate limit (429). May succeed after the provider's reset window; a
   // fallback route with separate quota may succeed immediately.
   RATE_LIMIT: "rate_limit",
+  // The account cannot pay for this request right now (402 credits,
+  // billing/quota error codes, hard spend limits). Waiting or retrying
+  // the same route will not clear it; a different route with its own
+  // billing may work immediately.
+  BILLING: "billing",
   // The request payload exceeds the provider's per-minute token cap
   // (HTTP 413; e.g. Groq free tier 8,000 TPM). The same payload on the
   // same route can never succeed; a route with a higher cap can.
@@ -45,8 +50,9 @@ export const ERROR_KINDS = {
 
 export class ProviderError extends Error {
   // `detail` carries machine-readable extras for session-level recovery:
-  // { subkind: "tpm"|"payload"|"context"|"rate_limit"|"rpm"|"tpd"|"rpd",
-  //   limitTokens?, requestedTokens?, retryAfterSeconds? } — null when the
+  // { subkind: "tpm"|"payload"|"context"|"rate_limit"|"rpm"|"tpd"|"rpd"|
+  //   "billing"|"transient_budget", limitTokens?, requestedTokens?,
+  //   retryAfterSeconds?, shouldRetry? } — null when the
   // provider gave us nothing parseable.
   constructor(message, { kind = ERROR_KINDS.UNKNOWN, retryable = false, status = null, providerId = null, model = null, detail = null } = {}) {
     super(message);
@@ -68,6 +74,7 @@ const FALLBACK_ELIGIBLE_KINDS = new Set([
   ERROR_KINDS.CONFIG,
   ERROR_KINDS.AUTH,
   ERROR_KINDS.RATE_LIMIT,
+  ERROR_KINDS.BILLING,
   ERROR_KINDS.MODEL_UNAVAILABLE,
   ERROR_KINDS.NETWORK,
   ERROR_KINDS.TIMEOUT,
@@ -104,6 +111,77 @@ export function secretsFromConfig(cfg = {}) {
   return vals;
 }
 
+// --- Rate-limit response headers -------------------------------------------
+// Providers report their buckets on ordinary responses, not just errors
+// (OpenAI/Groq: x-ratelimit-limit-tokens etc.; Anthropic: anthropic-
+// ratelimit-*). Recording the token ceiling lets the session fit requests
+// to the route's per-minute cap BEFORE the first 413, instead of learning
+// it from a failure. Hints are keyed by providerId and are advisory only:
+// explicit config / 413-learned caps still bind tighter in the budget.
+const _rateHints = new Map();
+
+function headerValue(headers, ...names) {
+  if (!headers || typeof headers.get !== "function") return null;
+  for (const n of names) {
+    try {
+      const v = headers.get(n);
+      if (v != null && v !== "") return v;
+    } catch { /* hostile headers object — ignore */ }
+  }
+  return null;
+}
+function headerNum(headers, ...names) {
+  const v = headerValue(headers, ...names);
+  const n = v == null ? NaN : Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+const TPM_HEADER_NAMES = ["x-ratelimit-limit-tokens", "anthropic-ratelimit-input-tokens-limit", "anthropic-ratelimit-tokens-limit"];
+
+export function tpmLimitFromHeaders(headers) {
+  return headerNum(headers, ...TPM_HEADER_NAMES);
+}
+
+export function retryAfterFromHeaders(headers) {
+  const ms = headerNum(headers, "retry-after-ms");
+  if (ms > 0) return Math.ceil(ms / 1000);
+  return headerNum(headers, "retry-after");
+}
+
+// x-should-retry: false is an explicit provider stop signal (OpenAI docs:
+// "stop retrying even if the response includes a delay"). Null = no signal.
+export function shouldRetryFromHeaders(headers) {
+  const v = headerValue(headers, "x-should-retry");
+  return v == null ? null : String(v).toLowerCase() !== "false";
+}
+
+export function noteRateHints(providerId, headers) {
+  if (!providerId || !headers) return null;
+  const tpmLimit = tpmLimitFromHeaders(headers);
+  const rpmLimit = headerNum(headers, "x-ratelimit-limit-requests", "anthropic-ratelimit-requests-limit");
+  if (!(tpmLimit > 0) && !(rpmLimit > 0)) return rateHintsFor(providerId);
+  const prev = _rateHints.get(providerId) || {};
+  const next = { ...prev, updatedAt: Date.now() };
+  if (tpmLimit > 0) next.tpmLimit = tpmLimit;
+  if (rpmLimit > 0) next.rpmLimit = rpmLimit;
+  _rateHints.set(providerId, next);
+  return { ...next };
+}
+export function rateHintsFor(providerId) {
+  const h = _rateHints.get(providerId);
+  return h ? { ...h } : null;
+}
+export function resetRateHints() {
+  _rateHints.clear();
+}
+
+// Bodies that mean "this account/quota cannot pay", as opposed to a
+// transient rate bucket. Shared by classifyHttpError and the OpenAI-core
+// 429 fast path so both classify billing the same way.
+export function isBillingLikeBody(text) {
+  return /insufficient_quota|credit_balance_exhausted|billing_not_active|spend[_ ]limit|spending cap|insufficient credit|credits? (?:exhausted|depleted)|billing (?:issue|problem|not active)/i.test(String(text || ""));
+}
+
 /**
  * Turn an HTTP error response into a classified ProviderError.
  *
@@ -112,9 +190,14 @@ export function secretsFromConfig(cfg = {}) {
  * tokens-per-minute wording) stay in their adapters, which call this only
  * as the generic fallback.
  */
-export function classifyHttpError({ label, providerId, model, status, bodyText = "", retryAfterSeconds = 0, secrets = [] }) {
+export function classifyHttpError({ label, providerId, model, status, bodyText = "", retryAfterSeconds = 0, secrets = [], headers = null }) {
   const detail = redactSecrets(shortBodyText(bodyText), secrets);
   const base = { providerId, model, status };
+  // Header-derived retry guidance (an explicit retryAfterSeconds still
+  // wins, for back-compat with callers that already parsed it).
+  const retryAfter = retryAfterSeconds || retryAfterFromHeaders(headers) || 0;
+  const shouldRetry = shouldRetryFromHeaders(headers);
+  const headerTpmLimit = tpmLimitFromHeaders(headers);
 
   if (status === 401 || status === 403) {
     return new ProviderError(
@@ -130,12 +213,46 @@ export function classifyHttpError({ label, providerId, model, status, bodyText =
       { ...base, kind: ERROR_KINDS.MODEL_UNAVAILABLE, retryable: false }
     );
   }
+  if (status === 402) {
+    // OpenRouter splits 402 by error.metadata.limit_source: the in-flight
+    // budget variant is transient (honor Retry-After); credits/key-limit
+    // variants are account billing. Anthropic 402 is billing outright.
+    const src = /"limit_source"\s*:\s*"([^"]+)"/.exec(detail);
+    const limitSource = src ? src[1] : "";
+    if (limitSource === "openrouter_in_flight_budget") {
+      const waitHint = retryAfter > 0 ? ` Wait ~${retryAfter}s, then send again.` : " Wait a moment, then send again.";
+      return new ProviderError(
+        `${label} is temporarily at its in-flight request budget (HTTP 402).${waitHint}${detail ? ` Provider said: ${detail}` : ""}`,
+        { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: true, detail: { subkind: "transient_budget", retryAfterSeconds: retryAfter } }
+      );
+    }
+    return new ProviderError(
+      `${label} reports a billing limit (HTTP 402): this key/account cannot pay for the request right now. ` +
+        `Waiting or retrying the same route will not clear it — check credits/spend limits for this key, ` +
+        `or pick another route: /model <provider:model>.${detail ? ` Provider said: ${detail}` : ""}`,
+      { ...base, kind: ERROR_KINDS.BILLING, retryable: false, detail: { subkind: "billing" } }
+    );
+  }
   if (status === 429) {
-    const waitHint = retryAfterSeconds > 0 ? ` Wait ~${retryAfterSeconds}s, then send again.` : " Wait a moment, then send again.";
+    // Hard spend limits and billing codes also arrive as 429, and
+    // x-should-retry: false is an explicit stop signal — none of those
+    // clear by waiting seconds. Billing is its own non-retryable kind.
+    if (isBillingLikeBody(detail)) {
+      return new ProviderError(
+        `${label} reports a billing/spend limit (HTTP 429): this account/key is out of quota or credits. ` +
+          `Waiting or retrying the same route will not clear it — check credits/spend limits for this key, ` +
+          `or pick another route: /model <provider:model>.${detail ? ` Provider said: ${detail}` : ""}`,
+        { ...base, kind: ERROR_KINDS.BILLING, retryable: false, detail: { subkind: "billing", retryAfterSeconds: retryAfter } }
+      );
+    }
+    const waitHint = retryAfter > 0 ? ` Wait ~${retryAfter}s, then send again.` : " Wait a moment, then send again.";
+    const errDetail = { subkind: "rate_limit", retryAfterSeconds: retryAfter };
+    if (shouldRetry === false) errDetail.shouldRetry = false;
+    if (headerTpmLimit > 0) errDetail.limitTokens = headerTpmLimit;
     return new ProviderError(
       `${label} rate limit hit (HTTP 429).${waitHint}${detail ? ` Provider said: ${detail}` : ""} ` +
         `To switch now: /model <provider:model> (e.g. /model gemini:gemini-2.5-flash).`,
-      { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: true, detail: { subkind: "rate_limit", retryAfterSeconds: retryAfterSeconds || 0 } }
+      { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: shouldRetry !== false, detail: errDetail }
     );
   }
   if (status === 413) {
@@ -153,7 +270,7 @@ export function classifyHttpError({ label, providerId, model, status, bodyText =
         `ShipDock's fixed overhead (system prompt + tools) counts against that limit, so even a short ` +
         `first message can exceed free-tier caps (e.g. Groq free: 8,000 tokens/minute).${learned} ` +
         `Switch to a model with a higher limit: /model gemini:gemini-2.5-flash \u2014 or wait ~1 minute and retry.${detail ? ` Provider said: ${detail}` : ""}`,
-      { ...base, kind: ERROR_KINDS.TOO_LARGE, retryable: isTpm, detail: { subkind: isTpm ? "tpm" : "payload", limitTokens, requestedTokens } }
+      { ...base, kind: ERROR_KINDS.TOO_LARGE, retryable: isTpm, detail: { subkind: isTpm ? "tpm" : "payload", limitTokens, requestedTokens, retryAfterSeconds: retryAfter } }
     );
   }
   if (status === 400 || status === 422) {

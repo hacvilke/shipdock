@@ -14,7 +14,7 @@
 //     | {role:"tool",id,name,result,image?:{base64,mediaType}}
 //   usage: { input_tokens, output_tokens } (provider-reported, 0 if absent)
 import { createSSE } from "../util.js";
-import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError } from "./errors.js";
+import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError, noteRateHints, shouldRetryFromHeaders, isBillingLikeBody, tpmLimitFromHeaders } from "./errors.js";
 
 export { ProviderError } from "./errors.js";
 
@@ -113,8 +113,7 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
         },
         body: JSON.stringify(body),
         signal: params.signal,
-        fetchImpl,
-      });
+      }, { fetchImpl });
     } catch (e) {
       if (params.signal?.aborted) {
         throw new ProviderError("aborted", { kind: ERROR_KINDS.ABORTED, providerId, model: params.model });
@@ -138,6 +137,17 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
       // Rate limits (Groq's are per-minute, tokens AND requests): say what
       // happened and what to do, instead of a raw API blob.
       if (res.status === 429) {
+        noteRateHints(providerId, res.headers);
+        // Billing/spend-quota 429s must not be waited on (see errors.js);
+        // classify them exactly like the shared classifier does.
+        if (isBillingLikeBody(text)) {
+          throw new ProviderError(
+            `${label} reports a billing/spend limit (HTTP 429): this account/key is out of quota or credits. ` +
+              "Waiting or retrying the same route will not clear it — check credits/spend limits for this key, " +
+              "or pick another route: /model <provider:model>.",
+            { kind: ERROR_KINDS.BILLING, retryable: false, status: res.status, providerId, model: params.model, detail: { subkind: "billing" } }
+          );
+        }
         const waitHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null;
         const wait = Number(waitHeader) || 0;
         const which = /tokens per minute|tpm/i.test(text)
@@ -153,8 +163,8 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
           `Rate limit hit (${which}).${wait ? ` Wait ~${wait}s` : " Wait ~30s"} and send the message again` +
             (which.includes("token") ? " — the output cap per request is set to fit your tier (see `shipdock providers` for your model)" : "") +
             ". To switch: /model <provider:slug> (e.g. /model gemini:gemini-2.5-flash).",
-          { kind: ERROR_KINDS.RATE_LIMIT, retryable: true, status: res.status, providerId, model: params.model,
-            detail: { subkind: which === "output tokens/minute" ? "tpm" : which === "requests/minute" ? "rpm" : which === "tokens/day" ? "tpd" : which === "requests/day" ? "rpd" : "rate_limit", retryAfterSeconds: wait || 0 } }
+          { kind: ERROR_KINDS.RATE_LIMIT, retryable: shouldRetryFromHeaders(res.headers) !== false, status: res.status, providerId, model: params.model,
+            detail: { subkind: which === "output tokens/minute" ? "tpm" : which === "requests/minute" ? "rpm" : which === "tokens/day" ? "tpd" : which === "requests/day" ? "rpd" : "rate_limit", retryAfterSeconds: wait || 0, ...(shouldRetryFromHeaders(res.headers) === false ? { shouldRetry: false } : {}), ...(tpmLimitFromHeaders(res.headers) > 0 ? { limitTokens: tpmLimitFromHeaders(res.headers) } : {}) } }
         );
       }
       throw classifyHttpError({
@@ -165,8 +175,10 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
         bodyText: text,
         secrets: [apiKey],
         retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
+        headers: res.headers,
       });
     }
+    noteRateHints(providerId, res.headers);
 
     let text = "";
     let stopReason = null;
@@ -267,7 +279,7 @@ export async function listModelsForCompat({ label, providerId, apiKey, baseUrl, 
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw classifyHttpError({ label, providerId, model: null, status: res.status, bodyText: text, secrets: [apiKey] });
+    throw classifyHttpError({ label, providerId, model: null, status: res.status, bodyText: text, secrets: [apiKey], headers: res.headers });
   }
   const data = await res.json().catch(() => null);
   const entries = data && Array.isArray(data.data) ? data.data : [];

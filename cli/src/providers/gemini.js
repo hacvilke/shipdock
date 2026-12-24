@@ -4,7 +4,7 @@
 //
 // Free tier: gemini-2.5-flash & Flash-Lite at ~1,500 req/day, no card needed.
 import { createSSE } from "../util.js";
-import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError } from "./errors.js";
+import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError, noteRateHints } from "./errors.js";
 
 export const CAPABILITIES = {
   streaming: true,
@@ -74,8 +74,10 @@ export async function chatStream(cfg, params, events = {}) {
       status: res.status,
       bodyText: text,
       retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
+      headers: res.headers,
     });
   }
+  noteRateHints("gemini", res.headers);
 
   let text = "";
   let stopReason = null;
@@ -125,6 +127,36 @@ export async function chatStream(cfg, params, events = {}) {
   return { text, toolCalls, stopReason, usage };
 }
 
+// POST /v1beta/models/{model}:countTokens — the provider's exact
+// input-token count for the same payload (system instruction + tools
+// included), used by the session for one-time estimate calibration.
+// Returns null when unavailable; callers keep their (labelled) estimate.
+export async function countTokens(cfg, { model, system, messages, tools, signal, fetchImpl } = {}) {
+  const key = cfg.geminiKey;
+  if (!key || !model) return null;
+  const base = (cfg.geminiBaseUrl || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
+  const body = { contents: renderHistory(messages || []) };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  if (tools && tools.length) body.tools = [{ functionDeclarations: renderTools(tools) }];
+  try {
+    const res = await (fetchImpl || cfg.fetchImpl || fetch)(`${base}/v1beta/models/${model}:countTokens`, {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": key,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const n = data ? Number(data.totalTokens) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 // GET /v1beta/models → [{ id, label }] for models that can generate
 // content (embedding-only models are filtered out). Ids drop the
 // "models/" prefix the API returns.
@@ -149,7 +181,7 @@ export async function listModels(cfg, { fetchImpl = fetch } = {}) {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw classifyHttpError({ label: "Gemini", providerId: "gemini", model: null, status: res.status, bodyText: text, secrets: [key] });
+    throw classifyHttpError({ label: "Gemini", providerId: "gemini", model: null, status: res.status, bodyText: text, secrets: [key], headers: res.headers });
   }
   const data = await res.json().catch(() => null);
   const entries = data && Array.isArray(data.models) ? data.models : [];

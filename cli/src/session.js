@@ -3,6 +3,7 @@
 import { buildTools } from "./tools/index.js";
 import { runAgent } from "./agent.js";
 import { resolveRoute, createRoutedProvider, getAdapter, adapterIds } from "./providers/index.js";
+import { rateHintsFor } from "./providers/errors.js";
 import { modelFor, estimateCost, effectiveProvider, PROVIDERS } from "./config.js";
 import { skillIndexText } from "./skills.js";
 import { estimateHistoryTokens, estimateTokens, compressHistory, truncateToolResult, buildUsageReport } from "./context.js";
@@ -49,6 +50,8 @@ export class Session {
     this.loadedTools = new Set(); // deferred names loaded via tool_search this session
     this._loadedOrder = [];
     this._tpmLimit = 0; // per-minute token cap learned from provider 413s (0 = unknown)
+    this._tokenCalibrated = false; // one-shot provider token-count calibration done?
+    this._tokenCalibration = 1; // multiplier: provider exact count / chars/4 estimate
     this._sleep = (ms) => new Promise((r) => setTimeout(r, ms)); // injectable (tests stub it)
     this.memory = null; // persistent project memory (loaded in init())
   }
@@ -299,6 +302,8 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     const caps = [];
     if (this._tpmLimit > 0) caps.push(this._tpmLimit);
     if (this.cfg.tpmLimit > 0) caps.push(this.cfg.tpmLimit);
+    const hints = rateHintsFor(this.providerName);
+    if (hints && hints.tpmLimit > 0) caps.push(hints.tpmLimit);
     const w = this.contextWindowTokens;
     if (w > 0) caps.push(Math.floor(w * 0.85));
     return caps.length ? Math.min(...caps) : 0;
@@ -307,10 +312,40 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
   // Estimated tokens for the next request (chars/4 heuristic — labelled
   // estimate everywhere it is shown; never provider-reported usage).
   estimateRequestTokens(system) {
-    const sysEst = estimateTokens(system);
-    const toolsEst = estimateTokens(JSON.stringify(this.requestTools()));
-    const histEst = estimateHistoryTokens(this.history);
+    const f = this._tokenCalibration > 0 ? this._tokenCalibration : 1;
+    const sysEst = Math.round(estimateTokens(system) * f);
+    const toolsEst = Math.round(estimateTokens(JSON.stringify(this.requestTools())) * f);
+    const histEst = Math.round(estimateHistoryTokens(this.history) * f);
     return { system: sysEst, tools: toolsEst, history: histEst, total: sysEst + toolsEst + histEst };
+  }
+
+  // One-shot exact-count calibration: when the chars/4 estimate first
+  // reaches the decision boundary (>=80% of a known budget), ask the
+  // provider for its exact count (Anthropic count_tokens / Gemini
+  // countTokens where the adapter supports it) and store the clamped
+  // ratio for the rest of the session. Runs at most once per session;
+  // any failure silently keeps the heuristic (estimates stay labelled
+  // estimates everywhere they are shown).
+  async _calibrateTokens(system, budget) {
+    if (this._tokenCalibrated || !(budget > 0)) return;
+    this._tokenCalibrated = true;
+    const adapter = getAdapter(this.providerName);
+    if (!adapter || typeof adapter.countTokens !== "function") return;
+    const est = this.estimateRequestTokens(system);
+    if (!(est.total >= budget * 0.8)) return;
+    let actual = null;
+    try {
+      actual = await adapter.countTokens(this.cfg, { model: this.model, system, messages: this.history, tools: this.requestTools() });
+    } catch {
+      actual = null;
+    }
+    if (actual > 0 && est.total > 0) {
+      const factor = Math.min(2, Math.max(0.5, actual / est.total));
+      this._tokenCalibration = Math.round(factor * 100) / 100;
+      const note = `calibrated token estimates against the provider count (x${this._tokenCalibration}) — budget fits now use the calibrated estimate`;
+      if (this.ui.onInfo) this.ui.onInfo(note);
+      else if (this.ui.onWarn) this.ui.onWarn(note);
+    }
   }
 
   // Pre-send fit: when a budget is known and the next request would exceed
@@ -369,6 +404,27 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
   // (unload searched tools → compress history → truncate oversized tool
   // results), never more than 3 retries, never discarding silently and
   // NEVER switching models — if it still fails, say so plainly.
+  // One shrinkage rung: compress earlier turns digest-preservingly, else
+  // truncate oversized tool results in history. Returns true when the
+  // history actually shrank (caller retries). Shared by the TPM path
+  // (shrink before waiting) and the generic too-large path.
+  _shrinkHistoryOnce(system, tried) {
+    const budget = this.tokenBudgetTokens() || 8000;
+    const est = this.estimateRequestTokens(system);
+    const histTarget = Math.max(512, budget - est.system - est.tools);
+    const res = compressHistory(this.history, { windowTokens: Math.ceil(histTarget / 0.9), budgetFraction: 0.9 });
+    if (res.droppedItems > 0) {
+      tried.push("compressed earlier turns (digest kept)");
+      if (this.ui.onWarn) this.ui.onWarn(`request still too large — compressed earlier turns to ~${histTarget.toLocaleString()} tok (digest kept), retrying`);
+      return true;
+    }
+    const cut = this._truncateHistoryTools(2000);
+    if (!cut) return false;
+    tried.push(`truncated ${cut} oversized tool result(s) in history`);
+    if (this.ui.onWarn) this.ui.onWarn(`request still too large — truncated ${cut} oversized tool result(s) in history (full text remains in /out), retrying`);
+    return true;
+  }
+
   async _recoverIfNeeded(out, system, providerRef, ioRef) {
     const tried = [];
     let rateWaits = 0;
@@ -380,6 +436,13 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
       const isTpm = detail.subkind === "tpm";
       const isRate = kind === "rate_limit" || isTpm;
       const isTooLarge = kind === "too_large";
+      if (kind === "billing" || detail.subkind === "billing" || detail.shouldRetry === false) {
+        // Provider said stop: billing/spend/credits rejections and
+        // x-should-retry: false do not clear by waiting or resending.
+        // End the turn now with guidance; conversation stays intact.
+        if (this.ui.onWarn) this.ui.onWarn("this route reports a billing/spend limit or asked us not to retry — not retrying. Top up credits/limits for this key, or switch route with /model <provider:model>. Nothing was discarded.");
+        break;
+      }
       if (!isRate && !isTooLarge) break;
       if (isTpm && detail.limitTokens > 0 && detail.limitTokens !== this._tpmLimit) {
         this._tpmLimit = detail.limitTokens;
@@ -388,10 +451,17 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
       }
       // Cheapest immediate shrink first: searched schemas cost tokens on
       // every request, so dropping them can fit the cap without waiting.
-      if (isTooLarge && this.loadedTools.size) {
+      if ((isTooLarge || isTpm) && this.loadedTools.size) {
         this._unloadDeferred();
         tried.push("unloaded searched tools");
         if (this.ui.onWarn) this.ui.onWarn("request too large — unloaded searched tools, retrying with the core set");
+        out = await retry();
+        continue;
+      }
+      // TPM-shaped rejections are size problems: shrink first, and only
+      // wait for the bucket to refill when nothing can shrink. (A bare
+      // TPM with nothing to shrink still waits below, exactly as before.)
+      if (isTpm && this._shrinkHistoryOnce(system, tried)) {
         out = await retry();
         continue;
       }
@@ -410,26 +480,19 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
         // Repeatedly limited: a wait alone isn't shrinking the request —
         // fall through to a reduction rung before the next retry.
       }
-      const budget = this.tokenBudgetTokens() || 8000;
-      const est = this.estimateRequestTokens(system);
-      const histTarget = Math.max(512, budget - est.system - est.tools);
-      const res = compressHistory(this.history, { windowTokens: Math.ceil(histTarget / 0.9), budgetFraction: 0.9 });
-      if (res.droppedItems > 0) {
-        tried.push("compressed earlier turns (digest kept)");
-        if (this.ui.onWarn) this.ui.onWarn(`request still too large — compressed earlier turns to ~${histTarget.toLocaleString()} tok (digest kept), retrying`);
-      } else {
-        const cut = this._truncateHistoryTools(2000);
-        if (!cut) break; // nothing left that can shrink
-        tried.push(`truncated ${cut} oversized tool result(s) in history`);
-        if (this.ui.onWarn) this.ui.onWarn(`request still too large — truncated ${cut} oversized tool result(s) in history (full text remains in /out), retrying`);
-      }
+      if (!this._shrinkHistoryOnce(system, tried)) break; // nothing left that can shrink
       out = await retry();
     }
     if (!out.ok && !out.aborted && (out.errorKind === "too_large" || out.errorKind === "rate_limit")) {
       if (this.ui.onWarn) {
+        const endDetail = out.errorDetail || {};
+        const sizeNote =
+          endDetail.limitTokens > 0 && endDetail.requestedTokens > 0
+            ? ` This route allows ~${endDetail.limitTokens.toLocaleString()} tokens/min and your request was ~${endDetail.requestedTokens.toLocaleString()} tokens — a single request larger than the cap itself cannot be admitted by waiting; unload searched tools, start a fresh session, or pick a route with a higher cap.`
+            : "";
         this.ui.onWarn(
           `still failing after ${tried.length ? `trying: ${tried.join("; ")}` : "no safe reduction available"}. Your conversation is intact (compressed parts remain as digests). ` +
-            `Per-minute caps refill continuously (~1 min); per-day caps reset at midnight UTC. Wait and resend, or switch model yourself with /model <provider:model> — ShipDock never switches models silently.`
+            `Per-minute caps refill continuously (~1 min); per-day caps reset at midnight UTC. Wait and resend, or switch model yourself with /model <provider:model> — ShipDock never switches models silently.${sizeNote}`
         );
       }
     }
@@ -513,6 +576,7 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     // exceeded, instead of failing the turn with a 413.
     const budget = this.tokenBudgetTokens();
     this.cfg._sessionBudgetTokens = budget;
+    if (budget > 0) await this._calibrateTokens(system, budget);
     if (budget > 0) this._fitToBudget(system, budget);
 
     const usageBefore = { ...this.totalUsage };

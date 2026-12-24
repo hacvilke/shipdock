@@ -1,7 +1,7 @@
 // Anthropic Messages API — streaming (SSE) with tool use.
 // The API key goes directly to api.anthropic.com (or cfg.anthropicBaseUrl).
 import { createSSE } from "../util.js";
-import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError } from "./errors.js";
+import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError, noteRateHints } from "./errors.js";
 
 // Re-exported for compatibility: earlier modules imported ProviderError
 // from here. New code should import it from ./errors.js.
@@ -38,7 +38,10 @@ export async function chatStream(cfg, params, events = {}) {
     stream: true,
     messages: renderHistory(params.messages),
   };
-  if (params.system) body.system = params.system;
+  // Ephemeral cache breakpoint on the static system prefix: it is sent
+    // word-for-word on every request, so prompt caching bills it at the
+    // cached-input rate after the first call instead of full price.
+    if (params.system) body.system = [{ type: "text", text: params.system, cache_control: { type: "ephemeral" } }];
   if (params.tools && params.tools.length) body.tools = renderTools(params.tools);
 
   let res;
@@ -76,8 +79,10 @@ export async function chatStream(cfg, params, events = {}) {
       bodyText: text,
       secrets: [key],
       retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
+      headers: res.headers,
     });
   }
+  noteRateHints("anthropic", res.headers);
 
   let text = "";
   let stopReason = null;
@@ -142,6 +147,37 @@ export async function chatStream(cfg, params, events = {}) {
   return { text, toolCalls, stopReason, usage };
 }
 
+// POST /v1/messages/count_tokens — the provider's exact input-token
+// count for the same payload (system/tools included), used by the
+// session for one-time estimate calibration. Returns null when the
+// count is unavailable; callers keep their (labelled) estimate.
+export async function countTokens(cfg, { model, system, messages, tools, signal, fetchImpl } = {}) {
+  const key = cfg.anthropicKey;
+  if (!key || !model) return null;
+  const base = String(cfg.anthropicBaseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
+  const body = { model, messages: renderHistory(messages || []) };
+  if (system) body.system = [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
+  if (tools && tools.length) body.tools = renderTools(tools);
+  try {
+    const res = await (fetchImpl || cfg.fetchImpl || fetch)(`${base}/v1/messages/count_tokens`, {
+      method: "POST",
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const n = data ? Number(data.input_tokens) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 // GET /v1/models → [{ id, label }]. String ids only; display_name when present.
 export async function listModels(cfg, { fetchImpl = fetch } = {}) {
   const key = cfg.anthropicKey || "";
@@ -164,7 +200,7 @@ export async function listModels(cfg, { fetchImpl = fetch } = {}) {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw classifyHttpError({ label: "Anthropic", providerId: "anthropic", model: null, status: res.status, bodyText: text, secrets: [key] });
+    throw classifyHttpError({ label: "Anthropic", providerId: "anthropic", model: null, status: res.status, bodyText: text, secrets: [key], headers: res.headers });
   }
   const data = await res.json().catch(() => null);
   const entries = data && Array.isArray(data.data) ? data.data : [];
