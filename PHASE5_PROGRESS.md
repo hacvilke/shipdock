@@ -166,7 +166,7 @@ D-06 empty-script pack refusal; E-02 one-pass extract file index
 (62 → 4 writes per 60-op sync). **Register: 0 Critical · 0 High ·
 0 Medium · 0 Low · 8 Info open** (accepted/documented). Suites:
 CLI 387 pass / 1 skipped / 388; server 26/26. Version 0.27.0;
-published to npm as `roforge-cli` (replacing the stale 0.3.25).
+published to npm as `shipdock-cli` (the old `roforge-cli` name is owned by an unrelated npm account, `mrciv`, and could not be updated past its stale 0.3.25).
 4A live gates remain OPEN — nothing here claims them.
 
 ## Next-session instructions

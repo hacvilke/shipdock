@@ -1,4 +1,4 @@
-# roforge-cli
+# shipdock-cli
 
 **RoForge** — a Claude-Code-style local AI agent for Roblox Studio. Bring your
 own API key, zero backend, zero npm dependencies.
@@ -14,7 +14,7 @@ roforge analyze <file...>   official Luau analyzer
 ## Install
 
 ```bash
-npm i -g roforge-cli
+npm i -g shipdock-cli
 roforge
 ```
 

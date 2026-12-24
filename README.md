@@ -1,7 +1,7 @@
 # ShipDock (formerly RoForge)
 
 [![CI](https://github.com/hacvilke/roforge/actions/workflows/ci.yml/badge.svg)](https://github.com/hacvilke/roforge/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/roforge-cli)](https://www.npmjs.com/package/roforge-cli)
+[![npm version](https://img.shields.io/npm/v/shipdock-cli)](https://www.npmjs.com/package/shipdock-cli)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![RoForge Pro](https://img.shields.io/badge/RoForge%20Pro-999%20R%24-9b59b6)](docs/MONETIZATION.md)
 
@@ -98,7 +98,7 @@ traffic, project files, web search — stays on your machine.
 Requirements: **Node.js ≥ 18.17** (no npm dependencies).
 
 ```bash
-npm i -g roforge-cli               # install (or: git clone this repo → cd cli)
+npm i -g shipdock-cli               # install (or: git clone this repo → cd cli)
 roforge login --provider gemini    # or groq / openrouter / anthropic / openai
 roforge                            # interactive TUI in your project directory
 ```
@@ -228,7 +228,7 @@ contains the MIT **ProModuleLoader** seam), **multi-block DEFLATE** (streams
 > 64 KB now inflate byte-exact, with per-block dynamic/stored choice),
 property-level `forge_diff`, streaming Markdown + expandable tool output
 (`/out`) in the TUI, real deflate, multi-provider + free tiers, the
-**published** `roforge-cli` npm package (zero deps — `npm i -g roforge-cli`),
+**published** `roforge-cli` npm package (zero deps — `npm i -g shipdock-cli`),
 the **Pro pass-gate** (free/Pro limits enforced in the plugin, 60-check Luau
 test suite), and a **strict declarative plugin system** (JSON tool specs only —
 no code field, so a plugin can't contain malicious intent by construction).
