@@ -13,6 +13,8 @@ import { stripTerminalEscapes } from "../util.js";
 import { parseModelRef, PROVIDERS, bridgeDisplayHost } from "../config.js";
 import { MarkdownStream, segsToAnsi } from "./markdown.js";
 import { LiveRegion, ATTR } from "./frame.js";
+import { renderTableText } from "./table.js";
+import { estimateTokens, estimateHistoryTokens } from "../context.js";
 
 const VERSION = (() => {
   try {
@@ -214,6 +216,7 @@ export class TUI {
             bold("/studio") + "  studio connection status (MCP / bridge)",
             bold("/place <file>") + "  index a place file (.rbxlx/.rbxl/…) — scripts, requires, remotes",
             bold("/doctor") + "  environment status (provider, Studio, rojo, publishing)",
+            bold("/context") + "  context budget: system/tools/history tokens vs provider cap",
             bold("/tasks") + "  list ShipDock tasks (.shipdock/tasks.json)",
             bold("/clear") + "  clear the conversation",
             bold("/model <name>") + "  switch model this session (supports provider:model, e.g. gemini:gemini-2.5-flash)",
@@ -245,6 +248,9 @@ export class TUI {
       }
       case "/doctor":
         this.out.write(this._doctorText() + "\n");
+        break;
+      case "/context":
+        this.out.write(this._contextText() + "\n");
         break;
       case "/tasks": {
         this._tasks().catch((e) => this.out.write(red(`tasks: ${e.message}\n`)));
@@ -345,6 +351,43 @@ export class TUI {
       }
       throw e;
     }
+  }
+
+  // /context: where the next request's tokens go, against the budget
+  // ShipDock is actually enforcing (config / learned TPM cap / window).
+  _contextText() {
+    const s = this.session;
+    const lines = [bold("Context budget")];
+    if (!s) {
+      lines.push(dim("no active session"));
+      return lines.join("\n");
+    }
+    const system = s.systemPrompt();
+    const tools = s.requestTools();
+    const histEst = estimateHistoryTokens(s.history);
+    const rows = [
+      ["System prompt", estimateTokens(system), "chars/4 est."],
+      [`Tools sent (${tools.length}${s.lazyTools ? `; ${s.loadedTools.size} searched loaded` : "; all"})`, estimateTokens(JSON.stringify(tools)), "chars/4 est."],
+      ["History (this conversation)", histEst, "chars/4 est."],
+    ];
+    const total = rows.reduce((n, r) => n + r[1], 0);
+    rows.push(["Total estimated request", total, "chars/4 est."]);
+    lines.push(renderTableText({
+      head: ["Component", "~Tokens", "Basis"],
+      rows: rows.map((r) => [r[0], r[1].toLocaleString(), r[2]]),
+      aligns: ["left", "right", "left"],
+    }));
+    const budget = s.tokenBudgetTokens();
+    const win = s.contextWindowTokens;
+    const bits = [win ? `model window: ${win.toLocaleString()} tok (known)` : "model window: unknown"];
+    if (s._tpmLimit > 0) bits.push(`per-minute cap learned from provider: ~${s._tpmLimit.toLocaleString()} tok/min`);
+    bits.push(budget > 0
+      ? `effective budget: ${budget.toLocaleString()} tok (headroom ~${Math.max(0, budget - total).toLocaleString()})`
+      : "effective budget: unknown — ShipDock learns TPM caps from provider errors, or set tokenBudget in config");
+    lines.push(dim(bits.join(" · ")));
+    const u = s.totalUsage || {};
+    lines.push(dim(`session usage (provider-reported): \u2191${(u.input_tokens || 0).toLocaleString()} \u2193${(u.output_tokens || 0).toLocaleString()} tok${u.cached_tokens ? ` · cached ${u.cached_tokens.toLocaleString()}` : ""}`));
+    return lines.join("\n");
   }
 
   _doctorText() {

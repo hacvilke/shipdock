@@ -606,7 +606,12 @@ test("errors: HTTP 413 classifies as too_large, fallback-eligible, actionable me
     bodyText: "Request too large for model openai/gpt-oss-120b in organization x on tokens per minute (TPM): Limit 8000, Requested 9143",
   });
   assert.equal(e.kind, KINDS.TOO_LARGE);
-  assert.equal(e.retryable, false);
+  // TPM-shaped body: the same payload can succeed after the per-minute
+  // bucket refills (and the session learns the parsed cap), so retryable.
+  assert.equal(e.retryable, true);
+  assert.equal(e.detail.subkind, "tpm");
+  assert.equal(e.detail.limitTokens, 8000);
+  assert.equal(e.detail.requestedTokens, 9143);
   assert.equal(isFallbackEligible(e), true);
   assert.match(e.message, /too large/);
   assert.match(e.message, /\/model gemini:/);

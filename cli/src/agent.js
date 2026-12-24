@@ -20,9 +20,15 @@ function truncate(s, n = MAX_TOOL_RESULT_CHARS) {
 // (legacy turn/char-based compaction applies — see context.compressHistory).
 function contextWindowFor(cfg) {
   if (!cfg) return 0;
-  if (cfg.contextWindowTokens > 0) return cfg.contextWindowTokens;
+  const known = [];
+  if (cfg.contextWindowTokens > 0) known.push(cfg.contextWindowTokens);
   const byModel = cfg.modelContextLengths || {};
-  return (cfg._activeModel && byModel[cfg._activeModel]) || 0;
+  const discovered = cfg._activeModel && byModel[cfg._activeModel];
+  if (discovered > 0) known.push(discovered);
+  // Session-learned budget (explicit tokenBudget, a TPM cap learned from a
+  // 413, or 85% of the window) binds compaction tighter than the raw window.
+  if (cfg._sessionBudgetTokens > 0) known.push(cfg._sessionBudgetTokens);
+  return known.length ? Math.min(...known) : 0;
 }
 
 function compactHistory(history, cfg) {
@@ -113,7 +119,7 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
       }
       // B-11: provider errors can echo the caller's key — scrub before display.
       io.onError && io.onError(redactSecrets(e instanceof ProviderError ? e.message : String(e.message || e), secretsFromConfig(cfg)));
-      return { ok: false, error: true, errorKind: e instanceof ProviderError ? e.kind : null, text: finalText, usage: totalUsage, iterations: iter - 1 };
+      return { ok: false, error: true, errorKind: e instanceof ProviderError ? e.kind : null, errorDetail: e instanceof ProviderError ? e.detail || null : null, text: finalText, usage: totalUsage, iterations: iter - 1 };
     }
 
     for (const item of requestMessages) {

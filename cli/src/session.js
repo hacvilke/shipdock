@@ -5,7 +5,7 @@ import { runAgent } from "./agent.js";
 import { resolveRoute, createRoutedProvider, getAdapter, adapterIds } from "./providers/index.js";
 import { modelFor, estimateCost, effectiveProvider, PROVIDERS } from "./config.js";
 import { skillIndexText } from "./skills.js";
-import { estimateHistoryTokens, buildUsageReport } from "./context.js";
+import { estimateHistoryTokens, estimateTokens, compressHistory, truncateToolResult, buildUsageReport } from "./context.js";
 import { loadMemory, recordTurnMemory, renderMemorySummary, memoryStats } from "./memory.js";
 
 // Tools that ship with EVERY request in lazy (deferred) mode. Everything
@@ -48,6 +48,8 @@ export class Session {
       process.env.ROFORGE_LAZY_TOOLS !== "0";
     this.loadedTools = new Set(); // deferred names loaded via tool_search this session
     this._loadedOrder = [];
+    this._tpmLimit = 0; // per-minute token cap learned from provider 413s (0 = unknown)
+    this._sleep = (ms) => new Promise((r) => setTimeout(r, ms)); // injectable (tests stub it)
     this.memory = null; // persistent project memory (loaded in init())
   }
 
@@ -285,6 +287,155 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     return byModel[this.model] || 0;
   }
 
+  // Per-request token budget: an explicit config value wins, then the
+  // binding provider cap — a TPM limit learned from earlier 413s, a
+  // configured tpmLimit, or 85% of a known context window. 0 = unknown
+  // (no proactive fitting; reactive recovery still applies).
+  tokenBudgetTokens() {
+    const explicit = Number(this.cfg.tokenBudget) || 0;
+    if (explicit > 0) return explicit;
+    const env = Number(process.env.SHIPDOCK_TOKEN_BUDGET) || 0;
+    if (env > 0) return env;
+    const caps = [];
+    if (this._tpmLimit > 0) caps.push(this._tpmLimit);
+    if (this.cfg.tpmLimit > 0) caps.push(this.cfg.tpmLimit);
+    const w = this.contextWindowTokens;
+    if (w > 0) caps.push(Math.floor(w * 0.85));
+    return caps.length ? Math.min(...caps) : 0;
+  }
+
+  // Estimated tokens for the next request (chars/4 heuristic — labelled
+  // estimate everywhere it is shown; never provider-reported usage).
+  estimateRequestTokens(system) {
+    const sysEst = estimateTokens(system);
+    const toolsEst = estimateTokens(JSON.stringify(this.requestTools()));
+    const histEst = estimateHistoryTokens(this.history);
+    return { system: sysEst, tools: toolsEst, history: histEst, total: sysEst + toolsEst + histEst };
+  }
+
+  // Pre-send fit: when a budget is known and the next request would exceed
+  // it, shrink BEFORE failing — unload searched tools, then compress old
+  // turns digest-preservingly. Every reduction is announced.
+  _fitToBudget(system, budget) {
+    const actions = [];
+    if (!(budget > 0)) return actions;
+    let est = this.estimateRequestTokens(system);
+    if (est.total <= budget) return actions;
+    const before = est.total;
+    if (this.loadedTools.size) {
+      this._unloadDeferred();
+      actions.push("unloaded searched tools (core set only)");
+      est = this.estimateRequestTokens(system);
+    }
+    if (est.total > budget) {
+      const histTarget = Math.max(512, budget - est.system - est.tools);
+      const res = compressHistory(this.history, { windowTokens: Math.ceil(histTarget / 0.9), budgetFraction: 0.9 });
+      if (res.droppedItems > 0) actions.push(`compressed ${res.droppedTurns} earlier turn(s) to ~${histTarget.toLocaleString()} tok (evidence digest kept)`);
+    }
+    if (actions.length && this.ui.onWarn) {
+      this.ui.onWarn(`context ~${before.toLocaleString()} tok over budget ${budget.toLocaleString()} — ${actions.join("; ")}`);
+    }
+    return actions;
+  }
+
+  // Last-resort rung: hard-truncate oversized tool results already in
+  // history (preserving ERROR lines). Returns how many were cut.
+  _truncateHistoryTools(maxChars = 2000) {
+    let cut = 0;
+    for (const item of this.history) {
+      if (item.role === "tool" && typeof item.result === "string" && item.result.length > maxChars) {
+        item.result = truncateToolResult(item.result, maxChars);
+        cut++;
+      }
+    }
+    return cut;
+  }
+
+  async _sleepAbortable(ms) {
+    // Accumulate slept slices (not wall-clock): equivalent with real
+    // timers, and instant when _sleep is stubbed in tests.
+    let remaining = ms;
+    while (remaining > 0) {
+      if (this.aborted) return false;
+      const slice = Math.min(250, remaining);
+      await this._sleep(slice);
+      remaining -= slice;
+    }
+    return !this.aborted;
+  }
+
+  // Bounded recovery for rate-limit / too-large failures: wait out
+  // per-minute caps with backoff, shrink the request rung by rung
+  // (unload searched tools → compress history → truncate oversized tool
+  // results), never more than 3 retries, never discarding silently and
+  // NEVER switching models — if it still fails, say so plainly.
+  async _recoverIfNeeded(out, system, providerRef, ioRef) {
+    const tried = [];
+    let rateWaits = 0;
+    const retry = () => runAgent(this.cfg, providerRef, this.history, system, () => this.requestTools(), ioRef);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (out.ok || out.aborted) break;
+      const detail = out.errorDetail || {};
+      const kind = out.errorKind;
+      const isTpm = detail.subkind === "tpm";
+      const isRate = kind === "rate_limit" || isTpm;
+      const isTooLarge = kind === "too_large";
+      if (!isRate && !isTooLarge) break;
+      if (isTpm && detail.limitTokens > 0 && detail.limitTokens !== this._tpmLimit) {
+        this._tpmLimit = detail.limitTokens;
+        this.cfg._sessionBudgetTokens = this.tokenBudgetTokens();
+        if (this.ui.onWarn) this.ui.onWarn(`learned this route's cap: ~${detail.limitTokens.toLocaleString()} tokens/min — future requests will be fitted to it`);
+      }
+      // Cheapest immediate shrink first: searched schemas cost tokens on
+      // every request, so dropping them can fit the cap without waiting.
+      if (isTooLarge && this.loadedTools.size) {
+        this._unloadDeferred();
+        tried.push("unloaded searched tools");
+        if (this.ui.onWarn) this.ui.onWarn("request too large — unloaded searched tools, retrying with the core set");
+        out = await retry();
+        continue;
+      }
+      if (isRate) {
+        const waitSec = Math.min(60, Math.max(0, detail.retryAfterSeconds || 0) || Math.min(60, 5 * 2 ** rateWaits));
+        rateWaits++;
+        if (this.ui.onWarn) {
+          this.ui.onWarn(`rate limited${detail.limitTokens ? ` (cap ~${detail.limitTokens.toLocaleString()} tok/min)` : ""} — waiting ~${waitSec}s, then retrying (attempt ${attempt + 1}/3). Nothing was discarded.`);
+        }
+        const waited = await this._sleepAbortable(waitSec * 1000);
+        if (!waited || this.aborted) break;
+        if (rateWaits === 1 && attempt === 0) {
+          out = await retry();
+          continue;
+        }
+        // Repeatedly limited: a wait alone isn't shrinking the request —
+        // fall through to a reduction rung before the next retry.
+      }
+      const budget = this.tokenBudgetTokens() || 8000;
+      const est = this.estimateRequestTokens(system);
+      const histTarget = Math.max(512, budget - est.system - est.tools);
+      const res = compressHistory(this.history, { windowTokens: Math.ceil(histTarget / 0.9), budgetFraction: 0.9 });
+      if (res.droppedItems > 0) {
+        tried.push("compressed earlier turns (digest kept)");
+        if (this.ui.onWarn) this.ui.onWarn(`request still too large — compressed earlier turns to ~${histTarget.toLocaleString()} tok (digest kept), retrying`);
+      } else {
+        const cut = this._truncateHistoryTools(2000);
+        if (!cut) break; // nothing left that can shrink
+        tried.push(`truncated ${cut} oversized tool result(s) in history`);
+        if (this.ui.onWarn) this.ui.onWarn(`request still too large — truncated ${cut} oversized tool result(s) in history (full text remains in /out), retrying`);
+      }
+      out = await retry();
+    }
+    if (!out.ok && !out.aborted && (out.errorKind === "too_large" || out.errorKind === "rate_limit")) {
+      if (this.ui.onWarn) {
+        this.ui.onWarn(
+          `still failing after ${tried.length ? `trying: ${tried.join("; ")}` : "no safe reduction available"}. Your conversation is intact (compressed parts remain as digests). ` +
+            `Per-minute caps refill continuously (~1 min); per-day caps reset at midnight UTC. Wait and resend, or switch model yourself with /model <provider:model> — ShipDock never switches models silently.`
+        );
+      }
+    }
+    return out;
+  }
+
   // Token dashboard data: provider-reported actuals vs labelled estimates.
   usageReport() {
     const est = estimateCost(this.cfg, this.totalUsage);
@@ -357,6 +508,13 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     const system = this.systemPrompt();
     this.history.push({ role: "user", text: userText });
 
+    // Pre-send budget fit (see _fitToBudget): shrink proactively when a
+    // known budget (config, learned TPM cap, or 85% of window) would be
+    // exceeded, instead of failing the turn with a 413.
+    const budget = this.tokenBudgetTokens();
+    this.cfg._sessionBudgetTokens = budget;
+    if (budget > 0) this._fitToBudget(system, budget);
+
     const usageBefore = { ...this.totalUsage };
     const providerRef = this.provider;
     const ioRef = {
@@ -399,17 +557,10 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
       },
       };
     let out = await runAgent(this.cfg, providerRef, this.history, system, () => this.requestTools(), ioRef);
-    // A too_large (HTTP 413) failure with deferred tools loaded usually
-    // means searched schemas pushed the request over a low per-minute
-    // token cap (free tiers). Unload them and retry once with the core
-    // set alone; the model can re-search for only what it needs.
-    if (!out.ok && out.errorKind === "too_large" && this.loadedTools.size > 0) {
-      this._unloadDeferred();
-      if (this.ui.onWarn) {
-        this.ui.onWarn("request too large for this provider's per-minute token cap \u2014 unloaded searched tools, retrying with the core set");
-      }
-      out = await runAgent(this.cfg, providerRef, this.history, system, () => this.requestTools(), ioRef);
-    }
+    // Bounded recovery for 413/TPM/context failures and 429s: backoff
+    // waits for per-minute caps, rung-by-rung shrinkage, then a plain
+    // explanation — never silent model switches or unbounded retries.
+    out = await this._recoverIfNeeded(out, system, providerRef, ioRef);
 
     this._recordMemory(userText, historyBefore, out);
 

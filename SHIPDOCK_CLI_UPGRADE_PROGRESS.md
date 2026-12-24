@@ -178,4 +178,73 @@ Known limitations (Stage 3):
 - `renderIndexText` still exists for compat but is no longer used by
   `place_inspect` or `/place`; Stage 5 may retire or unify it.
 
-## Stage 4 — Context budgeting & provider-error recovery (next)
+## Stage 4 — Context budgeting & provider-error recovery (done)
+
+Root cause of the live Groq failures: after a ~37k-instance inspect, the
+conversation alone (system ≈1.9k tok + core tools ≈0.9k + history with
+10k-char tool results) exceeded Groq free's 8,000 TPM cap, and the only
+recovery was one unload-retry that didn't shrink history at all.
+
+Files changed:
+
+- **`cli/src/providers/errors.js`** — `ProviderError` gains a `detail`
+  payload. Classification upgrades: 413 TPM bodies parse
+  `Limit N, Requested M` → `subkind:"tpm"` + token counts (retryable after
+  refill; generic 413 → `subkind:"payload"`); context-window overflow
+  400s ("maximum context length…") → `too_large/context` instead of
+  `bad_request`; 429s carry `retryAfterSeconds`. The OpenAI-compatible
+  adapter's 429 path now also emits detail (tpm/rpm/tpd/rpd subkinds).
+- **`cli/src/agent.js`** — provider errors return `errorDetail` to the
+  session; compaction window now also honors the session-learned budget
+  (`cfg._sessionBudgetTokens`, the tightest known constraint).
+- **`cli/src/session.js`** —
+  - `tokenBudgetTokens()`: explicit `cfg.tokenBudget` /
+    `SHIPDOCK_TOKEN_BUDGET` wins; else min(learned TPM cap, `cfg.tpmLimit`,
+    85% of known window); 0 = unknown.
+  - `estimateRequestTokens()`: system + tools + history (chars/4, always
+    labelled estimate).
+  - `_fitToBudget()`: pre-send fit when a budget is known — unload searched
+    tools, then digest-preserving history compression — each reduction
+    announced via `onWarn` with before/after token figures.
+  - `_recoverIfNeeded()`: bounded (≤3 retries) recovery replacing the old
+    single-shot unload-retry. Order: learn TPM cap from the error → unload
+    searched tools (413s) → backoff waits for rate limits (Retry-After or
+    5s→10s→20s ladder, abortable) → history compression → hard-truncate
+    oversized history tool results (error lines preserved; full text stays
+    in `/out`). Persistent failure ends with a plain explanation (caps
+    refill ~1 min / daily caps reset midnight UTC; switch yourself via
+    `/model`). Never retries forever, never discards silently, never
+    switches models. History/tool state preserved throughout (digest keeps
+    objectives/errors/decisions — verified pre-existing in `context.js`).
+- **`cli/src/tui/tui.js`** — new `/context` command: component table
+  (system prompt / tools sent / history / total, chars/4 estimates) +
+  budget lines (known window, learned TPM cap, effective budget + headroom)
+  + provider-reported session usage. Listed in `/help`.
+- **`cli/test/context_budget.test.js` (new, 9 tests)** + one strengthened
+  assertion in `providers.test.js` (TPM 413 now `retryable:true` with
+  parsed detail — the documented semantic refinement). Tests cover TPM
+  learning + wait + retry, context-overflow compression with digest,
+  payload-413 unload rung (old behavior preserved), bounded persistent
+  failure (≤4 calls, conversation intact, no silent switch), pre-send fit,
+  budget precedence, classification, and `/context` rendering.
+  Two regressions were caught and fixed during development: the 413 E2E in
+  `payload_budget.test.js` (unload-first ordering restored) and a
+  busy-spin in the abortable sleep under stubbed timers (now accumulates
+  slices).
+
+Tests run: `node --test test/context_budget.test.js` → **9/9 pass**.
+Full suite → **414 pass / 0 fail / 1 skipped (415)** (Stage 3: 405/0/1;
++9 new, zero regressions).
+
+Known limitations (Stage 4):
+
+- Estimates are chars/4 (±~20% on some payloads); budgets carry headroom
+  (85% of window; TPM learning is exact from provider numbers).
+- Recovery re-runs the turn (pre-existing 413-retry semantics): if a turn
+  fails mid-flight after side-effecting tool calls, the retry replays the
+  iteration. Writes are approval-gated and the agent surfaces errors;
+  replay risk is unchanged from 0.29.x and bounded to ≤3 retries.
+- Waits are capped (60s per wait, ≤3 attempts ≈ ≤3 min worst case) so a
+  turn can never hang indefinitely on rate limits.
+
+## Stage 5 — Binary parsing reliability (next)

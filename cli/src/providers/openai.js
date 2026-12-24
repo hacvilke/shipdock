@@ -153,7 +153,8 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
           `Rate limit hit (${which}).${wait ? ` Wait ~${wait}s` : " Wait ~30s"} and send the message again` +
             (which.includes("token") ? " — the output cap per request is set to fit your tier (see `shipdock providers` for your model)" : "") +
             ". To switch: /model <provider:slug> (e.g. /model gemini:gemini-2.5-flash).",
-          { kind: ERROR_KINDS.RATE_LIMIT, retryable: true, status: res.status, providerId, model: params.model }
+          { kind: ERROR_KINDS.RATE_LIMIT, retryable: true, status: res.status, providerId, model: params.model,
+            detail: { subkind: which === "output tokens/minute" ? "tpm" : which === "requests/minute" ? "rpm" : which === "tokens/day" ? "tpd" : which === "requests/day" ? "rpd" : "rate_limit", retryAfterSeconds: wait || 0 } }
         );
       }
       throw classifyHttpError({

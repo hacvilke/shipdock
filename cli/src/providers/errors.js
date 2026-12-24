@@ -44,7 +44,11 @@ export const ERROR_KINDS = {
 };
 
 export class ProviderError extends Error {
-  constructor(message, { kind = ERROR_KINDS.UNKNOWN, retryable = false, status = null, providerId = null, model = null } = {}) {
+  // `detail` carries machine-readable extras for session-level recovery:
+  // { subkind: "tpm"|"payload"|"context"|"rate_limit"|"rpm"|"tpd"|"rpd",
+  //   limitTokens?, requestedTokens?, retryAfterSeconds? } — null when the
+  // provider gave us nothing parseable.
+  constructor(message, { kind = ERROR_KINDS.UNKNOWN, retryable = false, status = null, providerId = null, model = null, detail = null } = {}) {
     super(message);
     this.name = "ProviderError";
     this.kind = kind;
@@ -52,6 +56,7 @@ export class ProviderError extends Error {
     this.status = status;
     this.providerId = providerId;
     this.model = model;
+    this.detail = detail;
   }
 }
 
@@ -130,19 +135,38 @@ export function classifyHttpError({ label, providerId, model, status, bodyText =
     return new ProviderError(
       `${label} rate limit hit (HTTP 429).${waitHint}${detail ? ` Provider said: ${detail}` : ""} ` +
         `To switch now: /model <provider:model> (e.g. /model gemini:gemini-2.5-flash).`,
-      { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: true }
+      { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: true, detail: { subkind: "rate_limit", retryAfterSeconds: retryAfterSeconds || 0 } }
     );
   }
   if (status === 413) {
+    // Groq-style TPM rejections carry the numbers ("Limit 8000, Requested
+    // 8900"): parse them so the session can learn this route's cap and
+    // shrink/wait instead of repeating the identical oversized request.
+    const lim = /(?:limit|maximum)\s*[:\s]*(\d[\d,]*)/i.exec(detail);
+    const req = /requested\s*[:\s]*(\d[\d,]*)/i.exec(detail);
+    const limitTokens = lim ? Number(lim[1].replace(/,/g, "")) : 0;
+    const requestedTokens = req ? Number(req[1].replace(/,/g, "")) : 0;
+    const isTpm = /tokens per minute|per-minute|\btpm\b/i.test(detail) || (limitTokens > 0 && requestedTokens > 0);
+    const learned = limitTokens > 0 ? ` ShipDock will remember this cap (~${limitTokens.toLocaleString()} tokens/min) and shrink requests to fit.` : "";
     return new ProviderError(
       `${label} rejected the request as too large for its per-minute token limit (HTTP 413). ` +
         `ShipDock's fixed overhead (system prompt + tools) counts against that limit, so even a short ` +
-        `first message can exceed free-tier caps (e.g. Groq free: 8,000 tokens/minute). ` +
+        `first message can exceed free-tier caps (e.g. Groq free: 8,000 tokens/minute).${learned} ` +
         `Switch to a model with a higher limit: /model gemini:gemini-2.5-flash \u2014 or wait ~1 minute and retry.${detail ? ` Provider said: ${detail}` : ""}`,
-      { ...base, kind: ERROR_KINDS.TOO_LARGE, retryable: false }
+      { ...base, kind: ERROR_KINDS.TOO_LARGE, retryable: isTpm, detail: { subkind: isTpm ? "tpm" : "payload", limitTokens, requestedTokens } }
     );
   }
   if (status === 400 || status === 422) {
+    // Context-window overflow arrives as a 400 ("maximum context length is
+    // N tokens"). That is recoverable by shrinking the conversation —
+    // classify it TOO_LARGE/context, not BAD_REQUEST.
+    if (/maximum context length|context_length_exceeded|context window|too many tokens|prompt is too long|input is too long/i.test(detail)) {
+      return new ProviderError(
+        `${label} reports the conversation exceeds the model's context window (HTTP ${status}). ` +
+          `ShipDock compresses earlier turns (keeping an evidence digest) and retries automatically.${detail ? ` Provider said: ${detail}` : ""}`,
+        { ...base, kind: ERROR_KINDS.TOO_LARGE, retryable: false, detail: { subkind: "context" } }
+      );
+    }
     return new ProviderError(
       `${label} rejected the request as malformed (HTTP ${status}).${detail ? ` Provider said: ${detail}` : ""} ` +
         `If this persists across models, please report it with the provider message above.`,
