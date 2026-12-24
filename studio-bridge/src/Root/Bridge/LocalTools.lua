@@ -577,7 +577,7 @@ local TOOLS = {
 					type = "string",
 					description = "Root service: workspace, ServerStorage, ServerScriptService, ReplicatedStorage, Lighting, SoundService, StarterGui, StarterPlayer, StarterPack. Default workspace.",
 				},
-				max_depth = { type = "integer", description = "How deep to go (1-6, 1-10 with ShipDock Pro). Default 3." },
+				max_depth = { type = "integer", description = "How deep to go (1-10). Default 3." },
 			},
 			additionalProperties = false,
 		},

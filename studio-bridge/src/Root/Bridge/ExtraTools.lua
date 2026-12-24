@@ -1109,12 +1109,12 @@ local TOOLS = {
 	{
 		name = "forge_export",
 		description =
-			"Export a subtree of the DataModel as JSON: instance properties (position/size/color/etc.), script sources (truncated), and attributes. Defaults to workspace, depth 3 (max 6; 10 with ShipDock Pro).",
+			"Export a subtree of the DataModel as JSON: instance properties (position/size/color/etc.), script sources (truncated), and attributes. Defaults to workspace, depth 3 (max 10).",
 		input_schema = {
 			type = "object",
 			properties = {
 				path = { type = "string", description = "Dotted path of the subtree root (default: workspace)" },
-				depth = { type = "integer", description = "Tree depth 1-6 (1-10 with ShipDock Pro). Default 3." },
+				depth = { type = "integer", description = "Tree depth 1-10. Default 3." },
 			},
 			additionalProperties = false,
 		},
@@ -1125,7 +1125,7 @@ local TOOLS = {
 		description =
 			"Apply a forge_export JSON back into Studio: recreates the instance tree (properties, script sources, "
 			.. "attributes) under a parent path. Pass the export text as json, or a plugin-folder file as path. "
-			.. "dry_run=true only reports what would be created. Destructive — max 500 nodes per call (2500 with ShipDock Pro).",
+			.. "dry_run=true only reports what would be created. Destructive — max 2500 nodes per call.",
 		input_schema = {
 			type = "object",
 			properties = {

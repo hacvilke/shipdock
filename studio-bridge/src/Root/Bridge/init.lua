@@ -24,8 +24,6 @@ local Bridge = {}
 local Settings = {
 	Url = "http://127.0.0.1:8790",
 	Token = "",
-	-- ShipDock Pro entitlement (create both for the "ShipDock HQ" experience;
-	-- 0 = not set → the plugin runs on Free tier limits).
 }
 
 local state = {

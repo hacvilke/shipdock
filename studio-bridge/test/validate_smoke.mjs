@@ -31,12 +31,10 @@ const lua = makeSmokeLua({
     LocalTools: read(B + "LocalTools.lua"),
     OutputLog: read(B + "OutputLog.lua"),
     PngEncoder: read(B + "PngEncoder.lua"),
-    Pro: read(B + "Pro.lua"),
-    ProModuleLoader: read(B + "ProModuleLoader.lua"),
     Viewport: read(B + "Viewport.lua"),
   },
   graphSpec: {
-    Name: "RoForgeBridge",
+    Name: "ShipDockBridge",
     id: "entry",
     children: [
       {
@@ -50,19 +48,18 @@ const lua = makeSmokeLua({
           { Name: "OutputLog", id: "OutputLog" },
           { Name: "PngEncoder", id: "PngEncoder" },
           { Name: "Pro", id: "Pro" },
-          { Name: "ProModuleLoader", id: "ProModuleLoader" },
           { Name: "Viewport", id: "Viewport" },
         ],
       },
     ],
   },
   stringFallback: { "./Deflate": "Deflate" },
-  dockIds: ["RoForgeBridge"],
-  needles: ["[RoForge Bridge] ready"],
+  dockIds: ["ShipDockBridge"],
+  needles: ["[ShipDock Bridge] ready"],
   label: "bridge",
 });
 
-const tmp = mkdtempSync(path.join(os.tmpdir(), "roforge-smoke-"));
+const tmp = mkdtempSync(path.join(os.tmpdir(), "shipdock-smoke-"));
 const file = path.join(tmp, "smoke_bridge.lua");
 writeFileSync(file, lua);
 const r = spawnSync(luau, [file], { encoding: "utf8" });

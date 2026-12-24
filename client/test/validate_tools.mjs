@@ -19,7 +19,7 @@ if (!luau) {
 }
 
 const read = (rel) => readFileSync(path.join(pluginDir, rel), "utf8");
-const R = "src/Root/RoForge/";
+const R = "src/Root/ShipDock/";
 
 const steps = [
   { tool: "forge_game_info", args: {}, expect: "Place name: Place1" },
@@ -32,7 +32,7 @@ const steps = [
   { tool: "forge_write", args: { path: "workspace.CMain", source: "print('client')" }, expect: "Wrote" },
   { tool: "forge_read", args: { path: "workspace.CMain" }, expect: "client" },
   { tool: "forge_run", args: { code: "return 40 + 2" }, expect: "returned: 42" },
-  { tool: "forge_screenshot", args: { name: "client" }, expect: "Screenshot saved to the RoForge plugin storage folder" },
+  { tool: "forge_screenshot", args: { name: "client" }, expect: "Screenshot saved to the ShipDock plugin storage folder" },
   { tool: "forge_delete", args: { path: "workspace.CPart" }, expect: "Destroyed Workspace.CPart" },
 ];
 
@@ -40,7 +40,7 @@ const lua = makeToolsLua({
   harnessSrc: readFileSync(path.join(repoRoot, "scripts", "studio_harness.lua"), "utf8"),
   sources: {
     entry: read("src/Root/init.server.luau"),
-    RoForge: read(R + "init.lua"),
+    ShipDock: read(R + "init.lua"),
     Agent: read(R + "Agent.lua"),
     Config: read(R + "Config.lua"),
     Http: read(R + "Http.lua"),
@@ -52,12 +52,12 @@ const lua = makeToolsLua({
     UiBuilder: read(R + "UI/UiBuilder.lua"),
   },
   graphSpec: {
-    Name: "RoForge",
+    Name: "ShipDock",
     id: "entry",
     children: [
       {
-        Name: "RoForge",
-        id: "RoForge",
+        Name: "ShipDock",
+        id: "ShipDock",
         children: [
           { Name: "Agent", id: "Agent" },
           { Name: "Config", id: "Config" },
@@ -85,12 +85,12 @@ const lua = makeToolsLua({
       },
     ],
   },
-  localToolsNodeLua: `graph._children["RoForge"]._children["Tools"]._children["LocalTools"]`,
+  localToolsNodeLua: `graph._children["ShipDock"]._children["Tools"]._children["LocalTools"]`,
   steps,
   label: "client",
 });
 
-const tmp = mkdtempSync(path.join(os.tmpdir(), "roforge-tools-"));
+const tmp = mkdtempSync(path.join(os.tmpdir(), "shipdock-tools-"));
 const file = path.join(tmp, "tools.lua");
 writeFileSync(file, lua);
 

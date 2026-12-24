@@ -3,6 +3,16 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.28.1 — 2026-12-21 — Rebuilt plugin binaries
+
+Fresh `ShipDockBridge.rbxm`/`ShipDock.rbxm` builds from the cleaned
+plugin source (Rojo 7.7.0); validator harnesses updated for the
+renamed trees and the removed Pro modules; four stale tool
+descriptions corrected. Plugin validation: luau-analyze clean
+(20 files), PNG/DEFLATE validators valid, bridge smoke + 35 tool
+calls OK, client smoke + 12 tool calls OK (stubbed-Studio harness).
+Live-Studio verification still pending (needs a real Studio).
+
 ## 0.28.0 — 2026-12-21 — ShipDock cleanup: one brand, no paid tier
 
 ShipDock is now the only name, everywhere: the `roforge` command

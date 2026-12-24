@@ -18,13 +18,13 @@ if (!luau) {
 }
 
 const read = (rel) => readFileSync(path.join(pluginDir, rel), "utf8");
-const R = "src/Root/RoForge/";
+const R = "src/Root/ShipDock/";
 
 const lua = makeSmokeLua({
   harnessPath: path.join(repoRoot, "scripts", "studio_harness.lua"),
   sources: {
     entry: read("src/Root/init.server.luau"),
-    RoForge: read(R + "init.lua"),
+    ShipDock: read(R + "init.lua"),
     Agent: read(R + "Agent.lua"),
     Config: read(R + "Config.lua"),
     Http: read(R + "Http.lua"),
@@ -36,12 +36,12 @@ const lua = makeSmokeLua({
     UiBuilder: read(R + "UI/UiBuilder.lua"),
   },
   graphSpec: {
-    Name: "RoForge",
+    Name: "ShipDock",
     id: "entry",
     children: [
       {
-        Name: "RoForge",
-        id: "RoForge",
+        Name: "ShipDock",
+        id: "ShipDock",
         children: [
           { Name: "Agent", id: "Agent" },
           { Name: "Config", id: "Config" },
@@ -70,12 +70,12 @@ const lua = makeSmokeLua({
     ],
   },
   stringFallback: {},
-  dockIds: ["RoForge"],
-  needles: ["[RoForge] started"],
+  dockIds: ["ShipDock"],
+  needles: ["[ShipDock] started"],
   label: "client",
 });
 
-const tmp = mkdtempSync(path.join(os.tmpdir(), "roforge-smoke-"));
+const tmp = mkdtempSync(path.join(os.tmpdir(), "shipdock-smoke-"));
 const file = path.join(tmp, "smoke_client.lua");
 writeFileSync(file, lua);
 const r = spawnSync(luau, [file], { encoding: "utf8" });
