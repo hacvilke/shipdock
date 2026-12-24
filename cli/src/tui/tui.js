@@ -667,10 +667,18 @@ export class TUI {
   onInfo(msg) {
     this._stopSpinner();
     this._liveCommit();
-    this.out.write(gray(stripTerminalEscapes(msg)) + "\n"); // A-12
+    this.out.write(cyan(stripTerminalEscapes(msg)) + "\n"); // A-12 (info = cyan)
   }
 
+  // Colour contract: warnings/uncertainty = yellow, failures = red
+  // (onError). Session routes provider errors to onError, notices to onWarn.
   onWarn(msg) {
+    this._stopSpinner();
+    this._liveCommit();
+    this.out.write(yellow(stripTerminalEscapes(msg)) + "\n"); // A-12
+  }
+
+  onError(msg) {
     this._stopSpinner();
     this._liveCommit();
     this.out.write(red(stripTerminalEscapes(msg)) + "\n"); // A-12

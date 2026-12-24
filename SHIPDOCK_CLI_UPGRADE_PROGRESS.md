@@ -305,4 +305,43 @@ Known limitations (Stage 5, documented honestly):
   it is feature-detected and falls back safely. First run on Node ≥22.15
   should sanity-check `shipdock doctor`'s engine line.
 
-## Stage 6 — Output consistency (next)
+## Stage 6 — Output consistency (done)
+
+Colour contract enforced everywhere: green = success, yellow =
+warnings/uncertainty, red = failures, cyan = info, dim = secondary detail.
+Audit found most CLI surfaces already compliant (doctor ●/○ marks,
+build ✓ + [warn] yellows, lint PASS/FAIL, analyze ok/FAIL, publish
+using yellow for live-version warnings). Fixes:
+
+Files changed:
+
+- **`cli/bin/shipdock.js`** — `shipdock inspect` now prints the unified
+  12-section report (box tables) instead of the old flat index text;
+  undecodable ZSTD prints the partial report (exit code 2 retained);
+  `--json` still dumps the raw index; `--all` maps to uncapped report
+  limits. One-shot chat UI: `onWarn` yellow + new `onError` red +
+  `onInfo` cyan (was red/gray).
+- **`cli/src/tui/tui.js`** — `onWarn` is now yellow (was red), new
+  `onError` is red, `onInfo` is cyan (was gray). Provider failures route
+  to `onError`; notices/recovery messages stay yellow `onWarn`.
+- **`cli/src/session.js`** — agent `onError` prefers `ui.onError`,
+  falling back to `onWarn` for UIs without it (existing stub UIs and the
+  config test's expectations preserved).
+- **`cli/src/place/index.js`** — deleted `renderIndexText` (73 lines);
+  after the CLI switch it had no remaining callers (verified by grep
+  across src/bin/test/server). One rendering path for inspections now:
+  `report.js`.
+- **`cli/test/tui.test.js`** — color-contract test (warn 33 / error 31 /
+  info 36, env-scrubbed for determinism).
+
+Tests run: focused (tui, tui-live, config, context_budget, report,
+place) → **75/75 pass**. Full suite → **423 pass / 0 fail / 1 skipped
+(424)** (Stage 5: 422/0/1; +1 new). CLI inspect smoke-tested against the
+fixture (box tables render at fallback width 80).
+
+Deliberately unchanged: banner/identity (`ShipDock>` magenta header,
+tool lines cyan name + dim args — user-directed, no glyph markers),
+spinner behavior (0.29.4), plain `diff`/`context` renderers (structured
+text with `--json` companions already).
+
+## Stage 7 — Full regression & release (next)

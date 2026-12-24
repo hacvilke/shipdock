@@ -535,7 +535,7 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
       onNotice: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
       onDone: () => this.ui.onStatus && this.ui.onStatus("done"),
       onAborted: () => this.ui.onInfo && this.ui.onInfo("aborted"),
-      onError: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
+      onError: (msg) => { if (this.ui.onError) this.ui.onError(msg); else if (this.ui.onWarn) this.ui.onWarn(msg); },
       shouldAbort: () => this.aborted,
       abortSignal: this._controller.signal,
       approve: (name, args, opts = {}) => {

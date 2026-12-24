@@ -682,12 +682,16 @@ async function main() {
         process.exit(1);
       }
       const { parsePlaceFile, ZstdUnsupportedError, partialBinaryInfo } = await import("../src/place/build.js");
-      const { buildPlaceIndex, renderIndexText } = await import("../src/place/index.js");
+      const { buildPlaceIndex } = await import("../src/place/index.js");
+      const { buildInspectionReport, buildPartialReport, renderInspectionText } = await import("../src/place/report.js");
       try {
         const model = parsePlaceFile(path.resolve(file));
         const index = buildPlaceIndex(model, { sourceLabel: file });
         if (flags.json) console.log(JSON.stringify(index, null, 2));
-        else console.log(renderIndexText(index, { scriptLimit: flags.all ? 100000 : 80 }));
+        else {
+          const limits = flags.all ? { scriptLimit: 100000, remoteLimit: 100000, warningLimit: 100000, uiLimit: 100000 } : {};
+          console.log(renderInspectionText(buildInspectionReport(index, { sourceLabel: file, format: model.format, ...limits }), { tableStyle: "box" }));
+        }
         for (const w of model.warnings || []) console.log(yellow(`  [warn] ${w}`));
       } catch (e) {
         if (e instanceof ZstdUnsupportedError || e.code === "ZSTD_UNSUPPORTED") {
@@ -695,11 +699,7 @@ async function main() {
           if (flags.json) {
             console.log(JSON.stringify({ unsupported: "zstd-binary", file, ...inv }, null, 2));
           } else {
-            console.log(red(e.message));
-            if (inv) {
-              console.log(dim(`  header: ${inv.classCount} classes, ${inv.instanceCount} instances, version ${inv.version}`));
-              console.log(dim(`  chunks: ${inv.chunks.map((c) => `${c.name}(${c.compression})`).join(" ")}`));
-            }
+            console.log(renderInspectionText(buildPartialReport(inv, { sourceLabel: file, decodeNote: `Decoder reported: ${e.message}` }), { tableStyle: "box" }));
           }
           process.exit(2);
         }
@@ -1190,8 +1190,9 @@ async function oneShot(cfg, prompt) {
         const first = stripTerminalEscapes(result).split("\n")[0].slice(0, 120);
         process.stderr.write(String(result || "").startsWith("ERROR") ? red(`  ↳ ${first}\n`) : dim(`  ↳ ${first}\n`));
       },
-      onWarn: (m) => process.stderr.write(red(stripTerminalEscapes(m) + "\n")),
-      onInfo: (m) => process.stderr.write(gray(stripTerminalEscapes(m) + "\n")),
+      onWarn: (m) => process.stderr.write(yellow(stripTerminalEscapes(m) + "\n")),
+      onError: (m) => process.stderr.write(red(stripTerminalEscapes(m) + "\n")),
+      onInfo: (m) => process.stderr.write(cyan(stripTerminalEscapes(m) + "\n")),
       onStatus: (m) => {
         if (String(m).includes("tok")) process.stderr.write(gray(m + "\n"));
       },

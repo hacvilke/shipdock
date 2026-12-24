@@ -121,3 +121,23 @@ test("tui: shell commands typed into chat get a hint, not sent to the model", ()
   ui._submit("build me a car");
   assert.equal(sent, 1, "normal message runs a turn");
 });
+
+test("tui colours: warn=yellow, error=red, info=cyan (Stage 6 contract)", () => {
+  const saved = [process.env.NO_COLOR, process.env.SHIPDOCK_NO_COLOR, process.env.ROFORGE_NO_COLOR];
+  delete process.env.NO_COLOR; delete process.env.SHIPDOCK_NO_COLOR; delete process.env.ROFORGE_NO_COLOR;
+  const writes = [];
+  const ui = new TUI({ tools: [] }, { out: { write: (s) => writes.push(String(s)) } });
+  try {
+    ui.onWarn("careful now");
+    ui.onError("it broke");
+    ui.onInfo("fyi");
+  } finally {
+    if (saved[0] !== undefined) process.env.NO_COLOR = saved[0];
+    if (saved[1] !== undefined) process.env.SHIPDOCK_NO_COLOR = saved[1];
+    if (saved[2] !== undefined) process.env.ROFORGE_NO_COLOR = saved[2];
+  }
+  const all = writes.join("");
+  assert.ok(all.includes("\x1b[33mcareful now"), "warnings are yellow");
+  assert.ok(all.includes("\x1b[31mit broke"), "failures are red");
+  assert.ok(all.includes("\x1b[36mfyi"), "info is cyan");
+});
