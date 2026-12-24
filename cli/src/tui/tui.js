@@ -449,8 +449,12 @@ export class TUI {
     // No user-line echo: the prompt line the user typed on already shows
     // "you> <text>" in scrollback exactly once.
     this.busy = true;
-    this._startSpinner("thinking…");
+    // Reset BEFORE starting the spinner: _startSpinner refreshes the live
+    // region immediately, and painting the previous turn's still-buffered
+    // segment made it reappear inside the new turn — a fast failure then
+    // committed it permanently (the stale-greeting replay).
     this._resetSegment();
+    this._startSpinner("thinking…");
     this._costStatus = null;
     this._lastLiveSig = null;
     try {
@@ -522,11 +526,17 @@ export class TUI {
   // Commit the live block to history. statusSegs = final status line, or null
   // to commit with a blank one (acts as a separator).
   _liveCommit(statusSegs = null) {
-    if (!this._liveOK || !this.live.isActive) return;
+    if (!this._liveOK || !this.live.isActive) { this._segLines = []; return; }
     this._finalizeMd();
     this.live.update(this._regionLines(), statusSegs || []);
     this.live.release();
     this._lastLiveSig = null;
+    // The segment is consumed. Clearing _segLines keeps a recovery retry
+    // (or the next turn) from re-rendering this segment's text above the
+    // new answer — the retry-replay half of the stale-response bug.
+    // _finalizeMd already folded any markdown tail into _segLines for the
+    // render above, so nothing pending is lost.
+    this._segLines = [];
   }
 
   _finalizeMd() {

@@ -2,7 +2,7 @@
 // Runs locally — streaming, with an iteration safety cap.
 import { ProviderError, redactSecrets, secretsFromConfig } from "./providers/errors.js";
 import { executeToolCalls, toolPolicyFor } from "./toolrun.js";
-import { compressHistory, truncateToolResult } from "./context.js";
+import { compressHistory, truncateToolResult, estimateTokens, estimateHistoryTokens } from "./context.js";
 
 // Keep prompts economical: every agent iteration resends conversation history.
 // Tool output and old turns therefore multiply input-token usage.
@@ -35,6 +35,31 @@ function compactHistory(history, cfg) {
   // Drops whole old turns (never splits tool-call/result pairs, never
   // touches the active turn) and leaves an evidence digest behind.
   return compressHistory(history, { windowTokens: contextWindowFor(cfg) });
+}
+
+// Outbound output-token allowance for one request. Some providers count
+// input tokens + max_completion_tokens against the per-minute token cap
+// (Groq's TPM 413 names max_completion_tokens), so a blind
+// maxTokens=8000 413s on an 8K-TPM route before generating a single
+// token. Cap the allowance to the known budget headroom — the session
+// budget (incl. any learned TPM cap) or the context window, whichever
+// contextWindowFor already resolved — minus the estimated input
+// (system + history + tool definitions). No known basis → unchanged.
+function effectiveMaxTokens(cfg, system, messages, toolsList) {
+  const want = Number(cfg.maxTokens) || 0;
+  const basis = contextWindowFor(cfg);
+  if (!(basis > 0)) return want;
+  const cap = want > 0 ? want : 8000; // mirror the config default when unset
+  const f = cfg._tokenCalibration > 0 ? cfg._tokenCalibration : 1;
+  let toolsJson = "";
+  try { toolsJson = JSON.stringify(toolsList || []); } catch { toolsJson = ""; }
+  const est =
+    Math.round(estimateTokens(system || "") * f) +
+    Math.round(estimateHistoryTokens(messages || []) * f) +
+    Math.round(estimateTokens(toolsJson) * f);
+  const headroom = basis - est;
+  if (headroom >= cap) return want;
+  return Math.max(256, Math.min(cap, headroom));
 }
 
 // Provider usage objects name cached tokens differently per adapter
@@ -99,15 +124,16 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
     });
 
     let result;
+    const iterTools = typeof tools === "function" ? tools() : tools;
     try {
       result = await provider.chatStream(
         cfg,
         {
           model: cfg._activeModel,
-          maxTokens: cfg.maxTokens,
+          maxTokens: effectiveMaxTokens(cfg, system, requestMessages, iterTools),
           system,
           messages: requestMessages,
-          tools: typeof tools === "function" ? tools() : tools,
+          tools: iterTools,
           signal: io.abortSignal,
         },
         { onText: io.onText }

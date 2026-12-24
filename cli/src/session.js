@@ -154,6 +154,11 @@ export class Session {
     }
   }
 
+  _unloadNames(names) {
+    for (const n of names) this.loadedTools.delete(n);
+    if (names.length) this._loadedOrder = this._loadedOrder.filter((n) => this.loadedTools.has(n));
+  }
+
   _unloadDeferred() {
     this.loadedTools.clear();
     this._loadedOrder = [];
@@ -183,20 +188,45 @@ export class Session {
     const alreadyCore = this.tools
       .filter((t) => CORE_TOOL_NAMES.has(t.name) && tokens.some((tok) => `${t.name} ${t.description || ""}`.toLowerCase().includes(tok)))
       .map((t) => t.name);
-    const picks = scored.slice(0, limit).map((s) => s.t);
+    // Relevance first: a query token that exactly names a tool segment
+    // ("web" -> web_search, "roblox" -> roblox_*) is a strong signal.
+    // When such matches exist, load only the top few (strong matches
+    // first) instead of a full slate of schemas the task may not need —
+    // every loaded schema is billed on every subsequent request.
+    const strongNames = new Set(
+      this.tools
+        .filter((t) => t.name.split("_").some((seg) => seg.length >= 3 && tokens.includes(seg)))
+        .map((t) => t.name)
+    );
+    const alreadyAvail = [
+      ...new Set([...alreadyCore, ...this.tools.filter((t) => CORE_TOOL_NAMES.has(t.name) && strongNames.has(t.name)).map((t) => t.name)]),
+    ];
+    const effLimit = strongNames.size ? Math.min(limit, 3) : limit;
+    const picks = [...scored]
+      .sort((a, b) => Number(strongNames.has(b.t.name)) - Number(strongNames.has(a.t.name)))
+      .slice(0, effLimit)
+      .map((s) => s.t);
     for (const t of picks) this._loadTool(t.name);
     if (!picks.length) {
       return (
         `No deferred tools match "${query}".` +
-        (alreadyCore.length ? ` Already available: ${alreadyCore.join(", ")}.` : "") +
+        (alreadyAvail.length ? ` Already available: ${alreadyAvail.join(", ")}.` : "") +
         ` Try broader keywords (e.g. "place", "sync", "viewport", "profile store", "task").`
       );
     }
-    const blocks = picks.map((t) => `### ${t.name}\n${t.description || ""}\nparameters: ${JSON.stringify(t.inputSchema || {})}`);
+    // Compact signatures only: the full schemas ride in the next
+    // request's tool definitions, so repeating them here bills twice.
+    const compactParams = (t) => {
+      const sch = t.inputSchema || {};
+      const req = new Set(Array.isArray(sch.required) ? sch.required : []);
+      const parts = Object.entries(sch.properties || {}).map(([k, v]) => `${k}${req.has(k) ? "" : "?"}: ${(v && v.type) || "any"}`);
+      return parts.length ? parts.join(", ") : "(none)";
+    };
+    const blocks = picks.map((t) => `### ${t.name}\n${String(t.description || "").split("\n")[0]}\nparameters: ${compactParams(t)}`);
     return (
       `Loaded ${picks.length} deferred tool(s) for this session (now callable): ${picks.map((t) => t.name).join(", ")}. ` +
       `Load only what the task needs — each loaded schema costs tokens on every request.` +
-      (alreadyCore.length ? ` Already-core matches: ${alreadyCore.join(", ")}.` : "") +
+      (alreadyAvail.length ? ` Already available without loading: ${alreadyAvail.join(", ")}.` : "") +
       `\n\n${blocks.join("\n\n")}`
     );
   }
@@ -426,7 +456,7 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     return true;
   }
 
-  async _recoverIfNeeded(out, system, providerRef, ioRef) {
+  async _recoverIfNeeded(out, system, providerRef, ioRef, loadedBeforeTurn = null) {
     const tried = [];
     let rateWaits = 0;
     const retry = () => runAgent(this.cfg, providerRef, this.history, system, () => this.requestTools(), ioRef);
@@ -452,12 +482,26 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
       }
       // Cheapest immediate shrink first: searched schemas cost tokens on
       // every request, so dropping them can fit the cap without waiting.
-      if ((isTooLarge || isTpm) && this.loadedTools.size) {
-        this._unloadDeferred();
-        tried.push("unloaded searched tools");
-        if (this.ui.onWarn) this.ui.onWarn("request too large — unloaded searched tools, retrying with the core set");
-        out = await retry();
-        continue;
+      // Surgical rung first — unload only tools loaded during THIS turn;
+      // tools loaded in earlier turns are session state worth keeping, and
+      // one failure must not unload every searched tool. The blunter
+      // unload-all rung applies only when nothing was loaded this turn.
+      if (isTooLarge || isTpm) {
+        const turnLoaded = [...this.loadedTools].filter((n) => !(loadedBeforeTurn && loadedBeforeTurn.has(n)));
+        if (turnLoaded.length) {
+          this._unloadNames(turnLoaded);
+          tried.push(`unloaded ${turnLoaded.length} tool(s) loaded during this turn`);
+          if (this.ui.onWarn) this.ui.onWarn(`request too large — unloaded ${turnLoaded.length} tool(s) loaded during this turn (${turnLoaded.join(", ")}), retrying. Tools loaded in earlier turns were kept.`);
+          out = await retry();
+          continue;
+        }
+        if (this.loadedTools.size) {
+          this._unloadDeferred();
+          tried.push("unloaded searched tools");
+          if (this.ui.onWarn) this.ui.onWarn("request too large — unloaded searched tools, retrying with the core set");
+          out = await retry();
+          continue;
+        }
       }
       // TPM-shaped rejections are size problems: shrink first, and only
       // wait for the bucket to refill when nothing can shrink. (A bare
@@ -470,7 +514,7 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
         const waitSec = Math.min(60, Math.max(0, detail.retryAfterSeconds || 0) || Math.min(60, 5 * 2 ** rateWaits));
         rateWaits++;
         if (this.ui.onWarn) {
-          this.ui.onWarn(`rate limited${detail.limitTokens ? ` (cap ~${detail.limitTokens.toLocaleString()} tok/min)` : ""} — waiting ~${waitSec}s, then retrying (attempt ${attempt + 1}/3). Nothing was discarded.`);
+          this.ui.onWarn(`rate limited${detail.limitTokens ? ` (cap ~${detail.limitTokens.toLocaleString()} tok/min)` : ""} — waiting ~${waitSec}s, then retrying (attempt ${attempt + 1}/3).`);
         }
         const waited = await this._sleepAbortable(waitSec * 1000);
         if (!waited || this.aborted) break;
@@ -489,7 +533,7 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
         const endDetail = out.errorDetail || {};
         const sizeNote =
           endDetail.limitTokens > 0 && endDetail.requestedTokens > 0
-            ? ` This route allows ~${endDetail.limitTokens.toLocaleString()} tokens/min and your request was ~${endDetail.requestedTokens.toLocaleString()} tokens — a single request larger than the cap itself cannot be admitted by waiting; unload searched tools, start a fresh session, or pick a route with a higher cap.`
+            ? ` This route allows ~${endDetail.limitTokens.toLocaleString()} tokens/min${endDetail.subkind === "tpm" ? " (input + output combined)" : ""} and the provider reported ~${endDetail.requestedTokens.toLocaleString()} tokens for the request — a single request larger than the cap itself cannot be admitted by waiting, however long you wait. Start a fresh session (shorter history), or pick a route with a higher cap.`
             : "";
         this.ui.onWarn(
           `still failing after ${tried.length ? `trying: ${tried.join("; ")}` : "no safe reduction available"}. Your conversation is intact (compressed parts remain as digests). ` +
@@ -579,6 +623,14 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     this.cfg._sessionBudgetTokens = budget;
     if (budget > 0) await this._calibrateTokens(system, budget);
     if (budget > 0) this._fitToBudget(system, budget);
+    // Hand the calibration factor to the agent loop, whose per-iteration
+    // maxTokens cap uses the same calibrated estimates as the fit above.
+    this.cfg._tokenCalibration = this._tokenCalibration || 0;
+    // Tools loaded before this turn are session state the recovery ladder
+    // must not blindly unload; only tools searched during this turn are
+    // fair game for the first shrink rung.
+    const loadedBeforeTurn = new Set(this.loadedTools);
+    let lastErrMsg = null;
 
     const usageBefore = { ...this.totalUsage };
     const providerRef = this.provider;
@@ -600,7 +652,14 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
       onNotice: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
       onDone: () => this.ui.onStatus && this.ui.onStatus("done"),
       onAborted: () => this.ui.onInfo && this.ui.onInfo("aborted"),
-      onError: (msg) => { if (this.ui.onError) this.ui.onError(msg); else if (this.ui.onWarn) this.ui.onWarn(msg); },
+      // The same provider error fires once per recovery attempt; print
+      // the first occurrence and let the recovery warnings narrate the
+      // retries (identical red lines added noise, not information).
+      onError: (msg) => {
+        if (msg === lastErrMsg) return;
+        lastErrMsg = msg;
+        if (this.ui.onError) this.ui.onError(msg); else if (this.ui.onWarn) this.ui.onWarn(msg);
+      },
       shouldAbort: () => this.aborted,
       abortSignal: this._controller.signal,
       approve: (name, args, opts = {}) => {
@@ -625,7 +684,7 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     // Bounded recovery for 413/TPM/context failures and 429s: backoff
     // waits for per-minute caps, rung-by-rung shrinkage, then a plain
     // explanation — never silent model switches or unbounded retries.
-    out = await this._recoverIfNeeded(out, system, providerRef, ioRef);
+    out = await this._recoverIfNeeded(out, system, providerRef, ioRef, loadedBeforeTurn);
 
     this._recordMemory(userText, historyBefore, out);
 

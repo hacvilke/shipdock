@@ -151,7 +151,7 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
         const waitHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null;
         const wait = Number(waitHeader) || 0;
         const which = /tokens per minute|tpm/i.test(text)
-          ? "output tokens/minute"
+          ? "tokens/minute (input + output combined)"
           : /requests per minute|rpm/i.test(text)
           ? "requests/minute"
           : /tokens per day|tpd/i.test(text)
@@ -161,10 +161,10 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
           : "rate limit";
         throw new ProviderError(
           `Rate limit hit (${which}).${wait ? ` Wait ~${wait}s` : " Wait ~30s"} and send the message again` +
-            (which.includes("token") ? " — the output cap per request is set to fit your tier (see `shipdock providers` for your model)" : "") +
+            (which.startsWith("tokens/minute") ? " — request sizes are fitted to this cap automatically; if it persists, the bucket refills within ~1 minute" : "") +
             ". To switch: /model <provider:slug> (e.g. /model gemini:gemini-2.5-flash).",
           { kind: ERROR_KINDS.RATE_LIMIT, retryable: shouldRetryFromHeaders(res.headers) !== false, status: res.status, providerId, model: params.model,
-            detail: { subkind: which === "output tokens/minute" ? "tpm" : which === "requests/minute" ? "rpm" : which === "tokens/day" ? "tpd" : which === "requests/day" ? "rpd" : "rate_limit", retryAfterSeconds: wait || 0, ...(shouldRetryFromHeaders(res.headers) === false ? { shouldRetry: false } : {}), ...(tpmLimitFromHeaders(res.headers) > 0 ? { limitTokens: tpmLimitFromHeaders(res.headers) } : {}) } }
+            detail: { subkind: which.startsWith("tokens/minute") ? "tpm" : which === "requests/minute" ? "rpm" : which === "tokens/day" ? "tpd" : which === "requests/day" ? "rpd" : "rate_limit", retryAfterSeconds: wait || 0, ...(shouldRetryFromHeaders(res.headers) === false ? { shouldRetry: false } : {}), ...(tpmLimitFromHeaders(res.headers) > 0 ? { limitTokens: tpmLimitFromHeaders(res.headers) } : {}) } }
         );
       }
       throw classifyHttpError({

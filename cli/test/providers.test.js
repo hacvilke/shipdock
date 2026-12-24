@@ -234,7 +234,8 @@ test("429 → friendly rate-limit error (not a raw API blob)", async () => {
   await assert.rejects(
     () => groqChat(cfg, { model: "llama-3.3-70b-versatile", messages: [{ role: "user", text: "hi" }] }, {}),
     (e) => {
-      assert.match(e.message, /Rate limit hit \(output tokens\/minute\)/);
+      assert.match(e.message, /Rate limit hit \(tokens\/minute \(input \+ output combined\)\)/);
+      assert.equal(e.detail.subkind, "tpm");
       assert.match(e.message, /Wait ~45s/);
       assert.match(e.message, /\/model/);
       return true;
