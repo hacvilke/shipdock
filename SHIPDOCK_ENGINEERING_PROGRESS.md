@@ -283,7 +283,10 @@ sent users looking for an output problem that doesn't exist.
   the 256-token `maxTokens` floor means an input that alone exceeds
   the cap still fails — with an accurate provider-reported
   explanation rather than a blind retry loop.
-- Publication: 0.31.2 committed locally; push to origin and npm
-  publish pending — no GitHub/npm credentials were present in the
-  audit session environment (values are never stored in this repo;
-  use temp helpers and rotate the previously pasted tokens).
+- Publication: 0.31.2 pushed to origin `main` and published to npm
+  (`shipdock-cli@0.31.2`, dist-tag `latest` verified after registry
+  lag) on 2026-12-21. Credentials were supplied in-chat for this
+  session and used only via env/temp helpers (askpass + npmrc),
+  deleted immediately after use; nothing secret is stored in this
+  repo. The supplied GitHub/npm/Groq credentials should be revoked
+  and rotated by the owner.
