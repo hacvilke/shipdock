@@ -3,6 +3,34 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.31.0 — 2026-12-21 — Provider correctness: header-learned limits, billing stop-signals, smarter recovery
+
+Research-first pass over provider behavior, verified against the
+official OpenAI, Anthropic, Groq, OpenRouter, and Gemini docs. No
+commands, config formats, or project data changed.
+
+- Rate-limit ceilings learned from response headers: adapters record
+  `x-ratelimit-*` / `anthropic-ratelimit-*` limit headers on every
+  response, so requests are fitted to your route's real per-minute cap
+  before the first failure instead of after a 413.
+- Billing is not a rate limit: credits/spend/quota rejections (HTTP 402,
+  billing-coded 429s) now classify as `billing` and end the turn
+  immediately with top-up guidance — never waited on or resent.
+  `x-should-retry: false` is honored as a hard stop. OpenRouter 402s
+  branch on `error.metadata.limit_source` (in-flight budget = transient,
+  credits/key-limit = billing).
+- Recovery order fixed for TPM failures: searched tools unload and
+  history shrinks (digest kept) before any wait; a single request larger
+  than the route cap is reported with both numbers instead of being
+  resent unchanged.
+- Exact token counts where providers offer them: one calibration call
+  per session at the budget decision boundary (Anthropic `count_tokens`
+  / Gemini `countTokens`) replaces guesswork in fit checks. Anthropic
+  requests now send a prompt-cache breakpoint on the static system
+  prefix.
+- Docs: CONTRIBUTING.md gains required pre-PR checks; new
+  SHIPDOCK_EXPLAINED.md; skill provenance in cli/src/skills/SOURCES.md.
+
 ## 0.30.0 — 2026-12-21 — Tables, evidence reports, context budgeting, binary hardening
 
 The CLI/TUI upgrade (7 stages). Includes the previously unreleased
