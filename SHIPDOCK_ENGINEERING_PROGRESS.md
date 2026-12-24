@@ -47,3 +47,57 @@ All web sources checked 2026-12-21. Full evidence: `SHIPDOCK_RESEARCH_NOTES.md`.
 - Built-in ZSTD path (Node ≥22.15) is feature-gated and unexecuted on this sandbox's Node 20; CLI fallback fully tested. Verify via `shipdock doctor` on a modern Node at first opportunity.
 - A-17 live-Studio gate remains **open**: no live Studio sync/bridge/ProfileStore validation has been performed; mocks are never presented as live verification.
 - 0.30.0 is committed locally only; push/publish waits for the user's fresh PAT.
+
+## Addendum 2026-12-21 — Terminal rendering regression fix (post-0.31.0)
+
+Reported from live terminal output: raw `|---|` Markdown tables at
+uncontrolled widths, raw `###` headings, lines overflowing the terminal.
+Reproduced with the reported content shape through each output pipeline
+before fixing.
+
+Root causes found:
+
+1. One-shot `shipdock chat` wrote model text raw (no MarkdownStream) —
+   every table/heading leaked verbatim. (The interactive TUI path's core
+   table buffering was verified correct under whole/char-by-char/
+   every-split-position streaming.)
+2. Headings intentionally printed their raw `#` markers.
+3. Italic `*text*` had no renderer (literal asterisks).
+4. LiveRegion `wrapSegments` measured string length (UTF-16 units), so
+   CJK/emoji/wide chars could overflow the terminal width.
+5. Non-live TUI segment reset discarded the MarkdownStream buffer,
+   losing tables interrupted by tool calls (continuation rows went raw).
+
+Fixes (no new deps, no framework change, existing renderer reused):
+
+- `bin/shipdock.js`: one-shot chat streams through MarkdownStream
+  (push/finish + onAssistantDone flush, post-send safety flush).
+- `markdown.js`: headings render bold without `#`; italic segments
+  (new `ATTR.ITALIC` = SGR 3); optional fixed table width (tests);
+  `_plainCell` strips italic markers.
+- `frame.js`: visible-width math moved here (`cpWidth`, `visibleWidth`,
+  `takeVisible`, `sliceVisible`); `wrapSegments` measures visible width
+  and slices by visible columns. `table.js` imports + re-exports these,
+  so existing import paths (report.js, tests) are unchanged.
+- `tui.js`: `_resetSegment` flushes buffered lines in non-live mode
+  instead of discarding them.
+- `session.js`: researched-facts prompt rule (confident attributions
+  only, the rest marked Unverified, web sources cited, no invented
+  achievements/ownership/dates/quotes), fitted to the existing
+  7,800-char prompt budget by trimming 416 chars of prompt verbosity
+  elsewhere — the budget guard test is unchanged and passing.
+- `demo/e2e-demo.mjs`: pre-existing stale `bin/roforge.js` path fixed to
+  `bin/shipdock.js`; demo now passes and exercises the chat renderer.
+- `test/tui.test.js`: heading assertion updated to the new
+  no-raw-markers spec (tightened, not weakened).
+
+Verification (actual results):
+
+- New `cli/test/rendering_regression.test.js`: 11/11 — widths
+  60/80/100/120, long cells, 8-column tables, Unicode/emoji, ANSI cells,
+  stream splits at every position, interrupted stream, headings/lists/
+  italic/code/rules, wrapSegments CJK/emoji, TUI non-live integration,
+  segment-reset flush, prompt rule.
+- Full CLI suite: **448 pass / 0 fail / 1 skipped (449)**. Server:
+  **26/26**. E2E demo: OK.
+- Release 0.31.1 prepared from this tree (see CHANGELOG).

@@ -32,7 +32,7 @@ try {
   await new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      ["bin/roforge.js", "chat", "-m", "Summarize the project and list what studio can do."],
+      ["bin/shipdock.js", "chat", "-m", "Summarize the project and list what studio can do."],
       {
         cwd: CLI_ROOT,
         env: { ...process.env, ROFORGE_CONFIG_DIR: cfgDir, NO_COLOR: "1" },

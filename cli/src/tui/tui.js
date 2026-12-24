@@ -540,7 +540,26 @@ export class TUI {
   // The "running tool" region and gaps between segments show no content, so
   // the stale block never re-renders in a new region.
   _resetSegment() {
-    this._md = null;
+    if (this._md) {
+      const tail = this._md.finishAllLines();
+      this._md = null;
+      if (tail.length) {
+        if (this._liveOK) {
+          // Normally unreachable: _liveCommit/_finalizeMd already flushed
+          // into _segLines before _resetSegment runs in live mode.
+          for (const l of tail) this._segLines.push(l);
+        } else {
+          // Non-live writes are immediate: flush a buffered (possibly
+          // partial) table as rendered lines instead of discarding it —
+          // the unflushed-buffer path used to drop rows or leak raw pipes.
+          if (!this._assistantHeaderShown) {
+            this.out.write(magenta(bold("ShipDock> ")));
+            this._assistantHeaderShown = true;
+          }
+          this.out.write(tail.map(segsToAnsi).join("\n") + "\n");
+        }
+      }
+    }
     this._segLines = [];
   }
 

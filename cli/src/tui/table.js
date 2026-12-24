@@ -12,82 +12,17 @@
 // Two emitters over one layout:
 //   renderTableSegments() — Array<{text, attr}> lines for the LiveRegion
 //   renderTableText()     — ANSI string for plain (piped / command) output
-import { ATTR } from "./frame.js";
-import { COLUMNS, bold, dim, cyan } from "./ansi.js";
+import { ATTR, visibleWidth, sliceVisible, stripAnsi, takeVisible } from "./frame.js";
+import { COLUMNS, bold, dim, cyan, italic } from "./ansi.js";
 
 const A = ATTR;
 const MIN_COL = 4;
 
 // ---------------------------------------------------------------- width math
-
-export function stripAnsi(s) {
-  return String(s).replace(/\x1b\[[0-9;]*m/g, "");
-}
-
-function cpWidth(cp) {
-  if (cp === 0) return 0;
-  if (cp < 32 || (cp >= 0x7f && cp < 0xa0)) return 0;
-  // combining marks, variation selectors, ZWJ
-  if (
-    (cp >= 0x300 && cp <= 0x36f) ||
-    (cp >= 0x1ab0 && cp <= 0x1aff) ||
-    (cp >= 0x1dc0 && cp <= 0x1dff) ||
-    (cp >= 0x20d0 && cp <= 0x20ff) ||
-    (cp >= 0xfe00 && cp <= 0xfe0f) ||
-    (cp >= 0xfe20 && cp <= 0xfe2f) ||
-    cp === 0x200d
-  ) return 0;
-  // East Asian Wide/Fullwidth + emoji pictographs render double-width
-  if (
-    (cp >= 0x1100 && cp <= 0x115f) ||
-    (cp >= 0x2e80 && cp <= 0xa4cf) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe30 && cp <= 0xfe4f) ||
-    (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) ||
-    (cp >= 0x1f300 && cp <= 0x1faff) ||
-    (cp >= 0x20000 && cp <= 0x3fffd)
-  ) return 2;
-  return 1;
-}
-
-export function visibleWidth(s) {
-  let w = 0;
-  for (const ch of stripAnsi(String(s))) w += cpWidth(ch.codePointAt(0));
-  return w;
-}
-
-// Take up to `width` visible columns from the front of `s` (ANSI sequences
-// pass through untouched and cost nothing). Always consumes at least the
-// first visible char so wrapping loops progress even on absurd widths.
-function takeVisible(s, width) {
-  const str = String(s);
-  let out = "", rest = "", w = 0, i = 0, tookAny = false;
-  while (i < str.length) {
-    const m = /^\x1b\[[0-9;]*m/.exec(str.slice(i));
-    if (m) {
-      if (w < width) out += m[0]; else rest += m[0];
-      i += m[0].length;
-      continue;
-    }
-    const ch = String.fromCodePoint(str.codePointAt(i));
-    const cw = cpWidth(ch.codePointAt(0));
-    if (!tookAny || w + cw <= width) {
-      out += ch;
-      w += cw;
-      tookAny = true;
-    } else {
-      rest += ch;
-    }
-    i += ch.length;
-  }
-  return { text: out, rest };
-}
-
-export function sliceVisible(s, width) {
-  return takeVisible(s, width).text;
-}
+// Visible-width measurement lives in frame.js (the LiveRegion wrap needs
+// the same math); imported + re-exported here so existing import paths
+// (report.js, tests) keep working.
+export { visibleWidth, sliceVisible, stripAnsi };
 
 // Word-aware wrap on visible width. Overlong words hard-split.
 export function wrapVisible(text, width) {
@@ -255,7 +190,7 @@ export function tableToSegments(layout) {
   return out;
 }
 
-const SEG_STYLE = { [A.BOLD]: bold, [A.DIM]: dim, [A.CYAN]: cyan };
+const SEG_STYLE = { [A.BOLD]: bold, [A.DIM]: dim, [A.CYAN]: cyan, [A.ITALIC]: italic };
 function segsToAnsiLocal(segs) {
   return segs.map((s) => (SEG_STYLE[s.attr] ? SEG_STYLE[s.attr](s.text) : s.text)).join("");
 }

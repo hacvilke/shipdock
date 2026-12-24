@@ -18,6 +18,7 @@ import { Session } from "../src/session.js";
 import { BridgeServer } from "../src/bridge/server.js";
 import { probeMcp } from "../src/mcp.js";
 import { TUI } from "../src/tui/tui.js";
+import { MarkdownStream } from "../src/tui/markdown.js";
 import { bold, dim, red, green, cyan, yellow, gray, magenta } from "../src/tui/ansi.js";
 import { stripTerminalEscapes } from "../src/util.js";
 
@@ -1166,6 +1167,7 @@ async function oneShot(cfg, prompt) {
   } catch {
     /* bridge optional in one-shot */
   }
+  let md = null; // one-shot markdown renderer (same pipeline as the TUI)
   const session = new Session({
     cfg,
     cwd: process.cwd(),
@@ -1174,7 +1176,14 @@ async function oneShot(cfg, prompt) {
     ui: {
       // A-12: model/tool text is untrusted — strip terminal escapes at
       // every write to stdout/stderr (same sinks as the TUI).
-      onText: (d) => process.stdout.write(stripTerminalEscapes(d)),
+      onText: (d) => {
+        if (!md) md = new MarkdownStream();
+        const s = md.push(stripTerminalEscapes(d));
+        if (s) process.stdout.write(s);
+      },
+      onAssistantDone: () => {
+        if (md) { const s = md.finish(); md = null; if (s) process.stdout.write(s); }
+      },
       onToolStart: (tool, args) => {
         let a;
         try {
@@ -1202,6 +1211,7 @@ async function oneShot(cfg, prompt) {
   let out;
   try {
     out = await session.send(prompt);
+    if (md) { const s = md.finish(); md = null; if (s) process.stdout.write(s); }
   } catch (e) {
     console.error(red(`error: ${e.message || e}`) + "\n");
     bridge.stop();

@@ -15,6 +15,7 @@ export const yellow = c(33);
 export const blue = c(34);
 export const magenta = c(35);
 export const cyan = c(36);
+export const italic = c(3);
 export const gray = c(90);
 
 export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "", "⠼", "⠴", "", "", "⠇", "⠏"];

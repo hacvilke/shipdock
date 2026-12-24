@@ -11,7 +11,8 @@ const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 test("markdown: headings, bold, inline code", () => {
   const m = new MarkdownStream();
   const out = strip(m.push("# Setup\n\nUse **forge_checkpoint** before edits; run `forge_undo` to revert.\n") + m.finish());
-  assert.match(out, /# Setup/);
+  assert.match(out, /^Setup$/m);
+  assert.ok(!out.includes("# Setup"), "raw heading markers are not printed");
   assert.match(out, /Setup\n/);
   assert.ok(out.includes("forge_checkpoint"), "bold text kept");
   assert.ok(!out.includes("**"), "no raw ** markers left");

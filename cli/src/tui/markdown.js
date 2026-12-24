@@ -11,7 +11,7 @@
 //   pushLines() & co   — styled segment lines (Array<{text, attr}>) for the
 //                        LiveRegion, which wraps them to terminal width
 //                        itself while preserving per-segment style.
-import { bold, dim, cyan } from "./ansi.js";
+import { bold, dim, cyan, italic } from "./ansi.js";
 import { ATTR } from "./frame.js";
 import { parseMarkdownTable, renderTableSegments, splitRow } from "./table.js";
 
@@ -22,11 +22,13 @@ const STRING_STYLE = {
   [A.BOLD]: bold,
   [A.DIM]: dim,
   [A.CYAN]: cyan,
+  [A.ITALIC]: italic,
 };
 
 export class MarkdownStream {
-  constructor() {
+  constructor({ width = 0 } = {}) {
     this.buf = "";
+    this._width = width > 0 ? width : 0; // fixed table width (tests); 0 = terminal COLUMNS()
     this.inFence = false;
     this._pendingHead = null; // pipe line held while we wait for a separator row
     this._tableLines = null;  // raw lines of a confirmed table being buffered
@@ -168,6 +170,7 @@ export class MarkdownStream {
       head: clean(parsed.head),
       rows: parsed.rows.map(clean),
       aligns: parsed.aligns,
+      ...(this._width > 0 ? { width: this._width } : {}),
     })) out.push(segs);
   }
 
@@ -176,6 +179,7 @@ export class MarkdownStream {
   static _plainCell(s) {
     return String(s)
       .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
       .replace(/`([^`]+)`/g, "$1")
       .replace(/~~([^~]+)~~/g, "$1")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -204,9 +208,10 @@ export class MarkdownStream {
   _renderPlainSegs(line) {
     const h = line.match(/^(#{1,4})\s+(.*)$/);
     if (h) {
-      const out = [{ text: h[1] + " ", attr: A.BOLD }];
+      const out = [];
       for (const seg of this._inlineSegs(h[2])) {
-        // heading text is bold by default; code inside keeps its own style
+        // heading text is bold by default (raw # markers are never
+        // printed); inline code keeps its own style
         this._pushSeg(out, seg.text, seg.attr === A.CYAN ? seg.attr : A.BOLD);
       }
       return out;
@@ -237,15 +242,16 @@ export class MarkdownStream {
   // Split inline text into plain / code / bold segments.
   _inlineSegs(s) {
     const out = [];
-    // tokenize: `code`, **bold**, and plain runs
-    const re = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+    // tokenize: `code`, **bold**, *italic*, and plain runs
+    const re = /(`[^`]+`|\*\*[^*]+?\*\*|\*[^*\n]+?\*)/g;
     let last = 0;
     let m;
     while ((m = re.exec(s)) !== null) {
       if (m.index > last) this._pushSeg(out, s.slice(last, m.index), A.PLAIN);
       const tok = m[0];
       if (tok.startsWith("`")) this._pushSeg(out, tok.slice(1, -1), A.CYAN);
-      else this._pushSeg(out, tok.slice(2, -2), A.BOLD);
+      else if (tok.startsWith("**")) this._pushSeg(out, tok.slice(2, -2), A.BOLD);
+      else this._pushSeg(out, tok.slice(1, -1), A.ITALIC);
       last = m.index + tok.length;
     }
     if (last < s.length) this._pushSeg(out, s.slice(last), A.PLAIN);
