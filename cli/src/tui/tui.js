@@ -405,6 +405,7 @@ export class TUI {
     // No user-line echo: the prompt line the user typed on already shows
     // "you> <text>" in scrollback exactly once.
     this.busy = true;
+    this._startSpinner("thinking…");
     this._resetSegment();
     this._costStatus = null;
     this._lastLiveSig = null;
@@ -506,6 +507,7 @@ export class TUI {
     this._statusLabel = label;
     this._spinnerStartedAt = Date.now();
     if (this._liveOK) {
+      if (!this.live.isActive) this.live.begin(); // status must render before first output too
       this.spinnerTimer = setInterval(() => {
         this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
         if (this.live.isActive) this._liveRefresh();
@@ -517,7 +519,7 @@ export class TUI {
       this.out.write(label);
       this.spinnerTimer = setInterval(() => {
         this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
-        this.out.write("\r" + CLEAR_LINE + this.spinnerFrame + " " + label + this._elapsedSuffix());
+        this.out.write("\r" + CLEAR_LINE + this.spinnerFrame + " " + this._statusLabel + this._elapsedSuffix());
       }, 90);
       this.spinnerTimer.unref && this.spinnerTimer.unref();
     }
@@ -637,11 +639,11 @@ export class TUI {
       }
       return;
     }
-    // "thinking… (step n/total)" / "done" → live status label
-    if (this._liveOK && this.live.isActive) {
-      this._statusLabel = m === "done" ? "finishing…" : m;
-      this._liveRefresh();
-    }
+    // "thinking… (step n/total)" / "done" → spinner label. Stored in both
+    // modes even while the live region is inactive, so the first render
+    // (and the legacy tick) already show the current step.
+    this._statusLabel = m === "done" ? "finishing…" : m;
+    if (this._liveOK && this.live.isActive) this._liveRefresh();
   }
 
   async promptApproval(name, args) {

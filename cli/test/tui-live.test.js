@@ -176,3 +176,19 @@ test("tui live path: full turn commits cleanly into the fake terminal", async (t
   // prompt sits on a fresh line below everything
   assert.equal(term.line(term.y), "you>", "prompt below committed region");
 });
+
+test("live: spinner status renders during thinking before any model output", async () => {
+  const { TUI } = await import("../src/tui/tui.js");
+  const { session } = makeSession();
+  const term = new FakeTerm();
+  const ui = new TUI(session, { out: term, live: true });
+  ui._startSpinner("thinking…");
+  const lines = [];
+  for (let n = 0; n < term.rows; n++) lines.push(term.line(n));
+  assert.ok(lines.join("\n").includes("thinking…"), "status line visible before first text/tool event");
+  assert.ok(ui.live.isActive, "starting the spinner begins the live region");
+  ui.onStatus("thinking… (step 3/30)");
+  assert.equal(ui._statusLabel, "thinking… (step 3/30)", "step label stored even before content arrives");
+  ui._stopSpinner();
+  ui._liveCommit();
+});

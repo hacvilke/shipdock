@@ -3,6 +3,17 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.29.4 — 2026-12-21 — Spinner actually animates during thinking
+
+The spinner only started after the first tool call, and in live
+mode the status line didn't render at all until the first model
+output — so during the long first-token wait (the common case)
+nothing moved. The spinner now starts the moment a turn begins,
+begins the live region so the status line is visible during pure
+thinking, step labels (`thinking… (step 3/30)`) are stored even
+before content arrives, and the legacy-mode tick follows the
+current label.
+
 ## 0.29.3 — 2026-12-21 — User messages no longer print twice in the TUI
 
 The raw-mode prompt echoed typed input at a `> ` prompt, then
