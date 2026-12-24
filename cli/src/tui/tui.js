@@ -326,20 +326,21 @@ export class TUI {
   }
 
   async _place(file) {
-    const { parsePlaceFile, ZstdUnsupportedError } = await import("../place/build.js");
-    const { buildPlaceIndex, renderIndexText } = await import("../place/index.js");
+    const { parsePlaceFile, ZstdUnsupportedError, partialBinaryInfo } = await import("../place/build.js");
+    const { buildPlaceIndex } = await import("../place/index.js");
+    const { buildInspectionReport, buildPartialReport, renderInspectionText } = await import("../place/report.js");
     const pathMod = await import("node:path");
     const abs = pathMod.default.resolve(file);
     try {
       const model = parsePlaceFile(abs);
       const index = buildPlaceIndex(model, { sourceLabel: file });
-      this.out.write(renderIndexText(index) + "\n");
+      const report = buildInspectionReport(index, { sourceLabel: file, format: model.format });
+      this.out.write(renderInspectionText(report, { tableStyle: "box" }) + "\n");
     } catch (e) {
       if (e instanceof ZstdUnsupportedError || e.code === "ZSTD_UNSUPPORTED") {
-        this.out.write(red(`cannot decode yet: ${e.message}\n`));
-        if (e.inventory) {
-          this.out.write(dim(`  chunks: ${e.inventory.chunks.map((c) => `${c.name}(${c.compression})`).join(" ")}\n`));
-        }
+        const report = buildPartialReport(e.inventory || partialBinaryInfo(abs), { sourceLabel: file, decodeNote: `Decoder reported: ${e.message}` });
+        this.out.write(red("cannot decode yet — partial report:\n"));
+        this.out.write(renderInspectionText(report, { tableStyle: "box" }) + "\n");
         return;
       }
       throw e;

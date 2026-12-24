@@ -106,4 +106,76 @@ Known limitations (Stage 2):
 - Cells render plain (inline bold/code styling stripped) — deliberate for
   correct width math in v1.
 
-## Stage 3 — Evidence-based inspection reports (next)
+## Stage 3 — Evidence-based inspection reports (done)
+
+Files changed:
+
+- **`cli/src/place/report.js` (new)** — reusable report generator (not
+  templates): `buildInspectionReport(index, meta)` produces a structured
+  12-section report object; `buildPartialReport(inventory, meta)` covers
+  undecoded binaries; `renderInspectionText(report, {tableStyle})` renders
+  Markdown (tool/model-facing; the TUI boxes the tables via Stage 2) or
+  box tables + wrapped prose (direct terminal output).
+  - Fixed order, always present: 1 Source & format · 2 Scale snapshot
+    (class table) · 3 Verified structure · 4 Scripts inventory (capped) ·
+    5 Systems detected (Inferred) · 6 Remotes & bindables (flow-status
+    table, dangling flagged) · 7 UI surfaces · 8 Services & DataStores
+    (literal evidence + script paths) · 9 Feature evidence matrix ·
+    10 Warnings & risks · 11 Unknowns & limits · 12 Suggested next reads.
+    Empty sections state `Unknown — <why>`; nothing is invented to fill one.
+  - **Feature probes** (13 capabilities) classify from real indexer signals
+    only: service literals (`servicesUsed`), `GetDataStore` names, remote
+    flows, UI/class presence, heuristic systems, path-token hints.
+    Verified = static literal/instance fact with path; Inferred =
+    structural signal (rigs present, control undetermined); Potential =
+    name hint only; Unknown = no signal, always with an explicit
+    non-conclusion ("enemies/AI are NOT ruled out: they may be spawned in
+    code, use dynamic names, or live outside this file"). Token matching is
+    segment/camelCase equality — "AvailableSounds" does not match "ai".
+    A passive-evidence mechanism stops a Verified side-fact (persistence
+    exists) from upgrading a capability row (economy) past Potential.
+  - §11 derives limits from actual gaps: unreadable/bytecode scripts,
+    dynamic/unresolved requires, code-created instances, variable-name
+    remote ops, no runtime observation (qualified when a Studio overlay
+    marks items runtime-confirmed).
+  - Partial (ZSTD-undecoded) reports: header facts (instance/class counts,
+    chunk inventory by kind/compression) are Verified; all content sections
+    Unknown with the reason + fixes (zstd CLI / `SHIPDOCK_ZSTD_BIN` /
+    Node ≥22.15 / .rbxlx re-save / Rojo LZ4). Never pretends decode happened.
+- **`cli/src/tools/place.js`** — `place_inspect` now returns the report
+  (was `renderIndexText`); ZSTD files return the partial report instead of
+  throwing. New optional `section` param (id or 1–12) returns one section
+  with full detail. Reports are cached per path (mtime/size/overlay
+  validated; separate summary/full slots) so section expansion preserves
+  the raw data for later turns (user req. 7/8) without re-indexing.
+  Default caps keep the model-facing text lean (~<10k chars on large places;
+  full tool output remains available via the TUI `/out` buffer).
+- **`cli/src/tui/tui.js`** — `/place` command prints the report in box
+  style; ZSTD files print the partial report instead of a bare error.
+- **`cli/src/session.js`** — system prompt gains a one-line evidence rule
+  (Unknown ≠ no; cite only tool-returned facts; never invent line
+  numbers/runtime observations). Initially +549 chars tripped the prompt
+  budget test (7,914 > 7,800) — additions were tightened instead of raising
+  the ceiling. Prompt still ≤7,800 chars.
+- **`cli/test/report.test.js` (new, 8 tests)** — fixture integration (12
+  sections in order, old assertions' paths preserved), matrix vocabulary +
+  non-conclusion discipline, probe classification cases (Potential/Inferred/
+  Verified + token-equality), empty-index report, partial report honesty,
+  box width fit, tool section/runtime behavior, and a child-process ZSTD
+  test (`SHIPDOCK_ZSTD_BIN` pointed at a missing binary) proving the tool
+  returns a partial report rather than throwing.
+
+Tests run: `node --test test/report.test.js` → **8/8 pass**.
+Full suite → **405 pass / 0 fail / 1 skipped (406)** (Stage 2: 397/0/1;
++8 new, zero regressions; one prompt-budget failure found and fixed by
+trimming, not by raising the budget).
+
+Known limitations (Stage 3):
+
+- Probes read indexer facts only; a capability implemented entirely with
+  dynamic strings/variables legitimately lands on Unknown (by design —
+  §12 suggests the reads that would settle it).
+- `renderIndexText` still exists for compat but is no longer used by
+  `place_inspect` or `/place`; Stage 5 may retire or unify it.
+
+## Stage 4 — Context budgeting & provider-error recovery (next)

@@ -10,7 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { safeJoin } from "../paths.js";
 import { parsePlaceFile, buildPlaceFile, ZstdUnsupportedError, partialBinaryInfo, lintPlaceFile } from "../place/build.js";
-import { buildPlaceIndex, renderIndexText, diffIndexes, renderDiffText, queryContext, renderContextText, mergeRuntimeEvidence } from "../place/index.js";
+import { buildPlaceIndex, diffIndexes, renderDiffText, queryContext, renderContextText, mergeRuntimeEvidence } from "../place/index.js";
+import { buildInspectionReport, buildPartialReport, renderInspectionText } from "../place/report.js";
 import { walkAll, walk, findByPath, scriptSource, isScript, setProp, propValue } from "../place/model.js";
 import { publishPlaceFile, hasPublishConfig } from "../place/publish.js";
 import { mergeModelIntoPlace } from "../place/merge.js";
@@ -52,27 +53,57 @@ function treeText(roots, maxDepth) {
 // Session-scoped runtime-evidence overlay (keyed by place path arg).
 const runtimeIndexStore = new Map();
 
+// Last built inspection reports per absolute file path (mtime/size-checked),
+// so place_inspect {section} can expand one section's full detail without
+// re-indexing. "summary" = default caps, "full" = uncapped section detail.
+const reportStore = new Map();
+
 export function placeTools({ cwd }) {
   const root = path.resolve(cwd);
   const tools = [
     {
       name: "place_inspect",
       description:
-        "Index a place/model FILE (.rbxl/.rbxlx/.rbxm/.rbxmx) without Studio: counts, scripts + require graph, DataStores, remotes + references, UI roots, warnings. ALWAYS run before editing a place file.",
+        "Index a place/model FILE (.rbxl/.rbxlx/.rbxm/.rbxmx) without Studio and return the standard 12-section evidence report: source/format, scale, verified structure, scripts, systems, remotes, UI, services/DataStores, feature evidence matrix (Verified/Inferred/Potential/Unknown — a feature is never reported missing from name absence), warnings, unknowns/limits, suggested next reads. An undecodable binary (ZSTD) returns a partial header-level report instead of failing. ALWAYS run before editing a place file.",
       inputSchema: {
         type: "object",
         properties: {
           path: { type: "string", description: "Place file, relative to the project root (e.g. game.rbxlx)" },
           runtime: { type: "boolean", description: "Show runtime-confirmed UI overlay from place_import_runtime, if any" },
+          section: { type: "string", description: "Optional: return only one report section with full detail — id (source, scale, structure, scripts, systems, remotes, ui, services, features, warnings, unknowns, next) or number 1-12" },
         },
         required: ["path"],
         additionalProperties: false,
       },
       execute: async (args) => {
-        const { model } = loadPlace(root, args.path);
-        const index = buildPlaceIndex(model, { sourceLabel: args.path });
-        const view = args.runtime && runtimeIndexStore.has(args.path) ? runtimeIndexStore.get(args.path) : index;
-        return truncate(renderIndexText(view), 24000);
+        const abs = safeJoin(root, args.path);
+        if (!fs.existsSync(abs)) throw new Error(`no such file: ${args.path}`);
+        const st = fs.statSync(abs);
+        const overlay = Boolean(args.runtime && runtimeIndexStore.has(args.path));
+        let entry = reportStore.get(abs);
+        if (!entry || entry.mtimeMs !== st.mtimeMs || entry.size !== st.size || entry.overlay !== overlay) {
+          entry = { mtimeMs: st.mtimeMs, size: st.size, overlay, summary: null, full: null };
+          if (reportStore.size > 20) reportStore.clear();
+          reportStore.set(abs, entry);
+        }
+        const slot = args.section ? "full" : "summary";
+        if (!entry[slot]) {
+          try {
+            const model = parsePlaceFile(abs);
+            const index = buildPlaceIndex(model, { sourceLabel: args.path });
+            const view = overlay ? runtimeIndexStore.get(args.path) : index;
+            const limits = args.section ? { scriptLimit: 1000, remoteLimit: 1000, warningLimit: 1000, uiLimit: 1000 } : {};
+            entry[slot] = buildInspectionReport(view, { sourceLabel: args.path, format: model.format, ...limits });
+          } catch (e) {
+            if (e instanceof ZstdUnsupportedError || e.code === "ZSTD_UNSUPPORTED") {
+              entry[slot] = buildPartialReport(partialBinaryInfo(abs), {
+                sourceLabel: args.path,
+                decodeNote: e.message ? `Decoder reported: ${e.message}` : undefined,
+              });
+            } else throw e;
+          }
+        }
+        return truncate(renderInspectionText(entry[slot], { section: args.section }), 24000);
       },
     },
     {
