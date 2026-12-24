@@ -8,10 +8,10 @@ All web sources checked 2026-12-21. Full evidence: `SHIPDOCK_RESEARCH_NOTES.md`.
 
 - [x] **Stage 1 — Research + repository audit.** Official provider docs read (OpenAI, Anthropic, Groq, OpenRouter, Gemini); ShipDock adapters/classifier/recovery audited at source; OpenCode/OpenClaw compaction, mstack, pstack, Arena methodology inspected as third-party references. Architecture map + request trace recorded in research notes §E.
 - [x] **Stage 2 — Evidence-backed decisions/plan.** Decisions D1–D7 in research notes §F. Smallest-change scope only; non-goals in §G.
-- [ ] **Stage 3 — Implementation.** (in progress)
-- [ ] **Stage 4 — Integration.**
-- [ ] **Stage 5 — Verification** (targeted + full regression; no weakened tests).
-- [ ] **Stage 6 — Cleanup.**
+- [x] **Stage 3 — Implementation.** Commits `23d825a` (research) + `de04467` (provider correctness). Files: `errors.js` (billing kind, headers input, 402 `limit_source` branch, hint registry, `isBillingLikeBody`), `openai.js` (billing-aware 429 fast path, hints, fixed latent `fetchWithRetry` fetchImpl wiring), `anthropic.js` (system `cache_control`, `countTokens`), `gemini.js` (`countTokens`, hints), `session.js` (hint budgets, one-shot calibration, shrink-before-wait recovery, billing terminal guard, terminal-notice numbers). Also found+fixed during implementation: core passed `fetchImpl` inside request opts where `fetchWithRetry` reads 3rd-arg options — test injection had never worked; production behavior unchanged (both defaults are global fetch).
+- [x] **Stage 4 — Integration.** No command/config/data changes; adapter contract extended only with optional `countTokens` (feature-detected via `getAdapter`).
+- [x] **Stage 5 — Verification.** New `cli/test/provider_headers.test.js` **14/14**; full CLI suite **437 pass / 0 fail / 1 skipped (438)** vs baseline 424 (no regressions, no weakened tests); server **26/26**; `node --check` clean on all touched files. All provider traffic in tests is mocked from official-doc shapes — no live-provider or live-Studio claims.
+- [x] **Stage 6 — Cleanup.** Dead-end check: no duplicated classifier logic (shared `isBillingLikeBody`/`shouldRetryFromHeaders`/`tpmLimitFromHeaders`); recovery compress/truncate rung extracted to `_shrinkHistoryOnce` (single implementation, two callers). Temp patch scripts live in `/tmp`, not the repo.
 - [ ] **Stage 7 — Final review / limitations.** Publish/push only after user provides fresh PAT.
 
 ## Findings that drive the work (one line each; details in research notes)

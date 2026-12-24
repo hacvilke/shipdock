@@ -34,6 +34,81 @@ rojo build -o studio-bridge/dist/ShipDockBridge.rbxm studio-bridge/default.proje
 rojo build -o client/dist/ShipDock.rbxm client/default.project.json
 ```
 
+## Before you open a PR — required checks
+
+A PR is ready to open only when every box below is true. Paste the actual
+commands and results (pass/fail/skip counts) into the PR description —
+"tests pass" without numbers is not a result.
+
+### Rules (not optional)
+
+- **Zero runtime dependencies** in `cli/`. No new npm packages; no build
+  step that can't run offline. (Node `>=18.17`, plain ESM.)
+- **Local-first, BYOK.** API keys come only from env/config/login commands.
+  Never log, echo, or commit a key; error text derived from provider
+  bodies must go through `redactSecrets` (`cli/src/providers/errors.js`).
+- **Provider facts come from official docs only.** Link the doc page and
+  the date you checked it in the PR. Never invent rate limits, token
+  counts, parameters, or error semantics — and never source capabilities
+  from leaderboards or blog posts. Heuristic token estimates must stay
+  labelled as estimates unless they come from a provider count endpoint.
+- **Never claim live validation from mocks.** Say exactly what ran:
+  unit tests with fake fetch ≠ a live provider call; a fake plugin ≠
+  Roblox Studio. Live-Studio gates require a real Studio session.
+- **Smallest correct change.** Preserve existing commands, config
+  formats, project data, and TUI identity. No drive-by rewrites,
+  frameworks, or speculative subsystems.
+- **Mutating tools stay behind approval gates** (extend the `DESTRUCTIVE`
+  set in `cli/src/tools/studio.js`); read-only tools must not be gated.
+- **Cross-platform.** Paths via `node:path`; no POSIX-only shell tricks
+  in paths or scripts. Windows / macOS / Linux all run this CLI.
+
+### Checks to run
+
+```sh
+# Full CLI suite — must pass; report the counts (currently ~437 pass / 1 skipped)
+(cd cli && npm test)
+
+# Offline end-to-end demo
+(cd cli && node demo/e2e-demo.mjs)
+
+# Server suite — required if you touched server/
+(cd server && npm test)
+
+# Syntax-check every JS file you touched
+node --check cli/src/<file>.js
+
+# Luau gate — required if you touched plugin code (no SyntaxError allowed)
+luau-analyze <each touched .lua file>
+```
+
+Plus:
+
+- **New behavior gets new tests** (`cli/test/*.test.js`, node:test). Tests
+  must be hermetic: fake fetch/providers shaped from the official docs,
+  no network, no real API keys. Bridge tests follow the existing pattern
+  (real `BridgeServer` on port 0 + raw-HTTP fake plugin).
+- **Never weaken, delete, or skip a test to get green.** If a test must
+  change, the PR must explain why the old expectation was wrong.
+- **Docs ride along:** `CHANGELOG.md` (add under Unreleased) for any
+  user-visible change; `README.md` if behavior/usage changed;
+  `SHIPDOCK_EXPLAINED.md` if architecture changed. Directive-style work
+  also updates `SHIPDOCK_ENGINEERING_PROGRESS.md`.
+- **Secrets sweep:** review your full diff (`git diff`) — no keys,
+  tokens, `.env` files, or copied credentials anywhere.
+- **Plugin changed?** Rebuild the artifacts (`rojo build …` commands in
+  the checklist above) and commit the results.
+- **Commits:** imperative subject, small diffs, full checklist above run
+  before pushing.
+
+### PR description template
+
+```
+## What & why (evidence: official docs / source / observed behavior)
+## Tests run (commands + pass/fail/skip counts)
+## Limitations — what was NOT verified (live provider? live Studio?)
+```
+
 ## Repo map
 
 | Dir | What | License |
