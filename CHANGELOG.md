@@ -3,6 +3,26 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.31.1 — 2026-12-21 — Rendering fix: Markdown tables and headings in every output path
+
+Fixes raw `|---|` tables, raw `#` heading markers, and width overflow
+in live terminal output. No commands or config formats changed.
+
+- One-shot `shipdock chat` now streams through the same Markdown
+  renderer as the TUI (it previously wrote model text raw).
+- Headings render as bold text without `#` markers; italic (`*text*`)
+  renders with an italic style instead of literal asterisks.
+- Live-region wrapping measures visible width (Unicode/emoji/CJK
+  aware), so wide characters can no longer push lines past the
+  terminal width.
+- A buffered table interrupted by a tool call is flushed as a rendered
+  table on segment reset instead of being discarded.
+- System prompt gains a researched-facts rule: confident attributions
+  only, the rest marked Unverified, web sources cited, no invented
+  achievements/ownership/dates. Fitted to the existing prompt budget
+  by trimming prompt verbosity (budget unchanged).
+- Offline e2e demo fixed (stale pre-rename binary path).
+
 ## 0.31.0 — 2026-12-21 — Provider correctness: header-learned limits, billing stop-signals, smarter recovery
 
 Research-first pass over provider behavior, verified against the
