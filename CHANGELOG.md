@@ -3,6 +3,24 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.29.0 — 2026-12-21 — Deferred tool loading: first turn fits free-tier TPM caps
+
+Sending all ~75 tool schemas on every request cost ~9,200 tokens
+before the conversation started — over Groq free's 8,000 TPM cap,
+so even "hi" failed with HTTP 413 whenever Studio was connected.
+Tools now load in two tiers (the pattern used by Claude Code and
+OpenCode's tool-search ecosystem): a small core set ships every
+request, and the rest are deferred behind a `tool_search` meta-tool
+that keyword-searches names/descriptions, loads matches for the
+session, and returns their full schemas. First-turn overhead with
+Studio connected drops to ~3,700 tokens. If a mid-session request
+still crosses a provider's per-minute cap (HTTP 413 `too_large`),
+searched tools unload automatically and the turn retries once with
+the core set. `SHIPDOCK_LAZY_TOOLS=0` restores full-manifest mode.
+The bridge plugin also normalizes legacy saved `127.0.0.1` URLs to
+`localhost` on load/save, so existing installs self-heal against
+HttpService's private-IP rejection. Plugin binaries rebuilt.
+
 ## 0.28.3 — 2026-12-21 — Bridge URL uses localhost; clearer port-busy guidance
 
 The Studio bridge plugin could not connect out of the box: Roblox

@@ -8,6 +8,19 @@ import { skillIndexText } from "./skills.js";
 import { estimateHistoryTokens, buildUsageReport } from "./context.js";
 import { loadMemory, recordTurnMemory, renderMemorySummary, memoryStats } from "./memory.js";
 
+// Tools that ship with EVERY request in lazy (deferred) mode. Everything
+// else loads on demand via tool_search, so the fixed per-request overhead
+// stays small enough for low-TPM free tiers (Groq free: 8,000/min, where
+// sending all ~75 schemas alone exceeded the cap -> HTTP 413 on "hi").
+const CORE_TOOL_NAMES = new Set([
+  "place_inspect", "place_read", "place_write_script",
+  "project_read", "project_edit", "project_write", "project_tree",
+  "txn_apply", "memory_recall", "context_dashboard",
+  "forge_tree", "forge_read", "forge_write_script", "forge_run", "forge_output", "forge_viewport", "forge_checkpoint",
+  "tool_search",
+]);
+const MAX_LOADED_DEFERRED = 24;
+
 export class Session {
   constructor({ cfg, cwd, bridgeServer, luauAnalyzePath, ui, taskKind = "chat" }) {
     // Task kind selects per-task model overrides (config taskModels):
@@ -26,6 +39,15 @@ export class Session {
     this.turns = 0;
     this.totalUsage = { input_tokens: 0, output_tokens: 0 };
     this._alwaysApprove = new Set();
+    // Deferred tool loading (see CORE_TOOL_NAMES). Disable with
+    // SHIPDOCK_LAZY_TOOLS=0 or cfg.lazyTools=false to send every tool
+    // schema on every request (the pre-0.29.0 behavior).
+    this.lazyTools =
+      cfg.lazyTools !== false &&
+      process.env.SHIPDOCK_LAZY_TOOLS !== "0" &&
+      process.env.ROFORGE_LAZY_TOOLS !== "0";
+    this.loadedTools = new Set(); // deferred names loaded via tool_search this session
+    this._loadedOrder = [];
     this.memory = null; // persistent project memory (loaded in init())
   }
 
@@ -71,6 +93,27 @@ export class Session {
       luauAnalyzePath: this.luauAnalyzePath,
     });
     this.tools = info.tools;
+    if (this.lazyTools && !this.tools.some((t) => t.name === "tool_search")) {
+      this.tools.push({
+        name: "tool_search",
+        description:
+          "Search for deferred tools by keyword and load their full schemas into this session. " +
+          "Most tools are not loaded by default (keeps per-request overhead low on token-capped tiers); " +
+          "call this before using a capability you don't currently have — e.g. query \"impact analysis\", " +
+          "\"viewport screenshot\", \"profile store audit\", \"sync preview\". Matches become callable immediately.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Keywords describing the capability, e.g. 'dead code' or 'publish place'" },
+            limit: { type: "integer", description: "Max tools to load (1-8, default 5)" },
+          },
+          required: ["query"],
+          additionalProperties: false,
+        },
+        readOnly: true,
+        execute: (args) => this.searchTools(args),
+      });
+    }
     this.studioInfo = {
       mcp: info.mcp,
       bridge: info.bridge,
@@ -86,6 +129,89 @@ export class Session {
       this.memory = null;
     }
     return this.studioInfo;
+  }
+
+  // Tools advertised to the provider on the next request: full registry
+  // in non-lazy mode; otherwise the core set plus whatever tool_search
+  // (or a direct call) has loaded this session.
+  requestTools() {
+    if (!this.lazyTools) return this.tools;
+    return this.tools.filter((t) => CORE_TOOL_NAMES.has(t.name) || this.loadedTools.has(t.name));
+  }
+
+  _loadTool(name) {
+    if (!this.loadedTools.has(name)) {
+      this.loadedTools.add(name);
+      this._loadedOrder.push(name);
+      while (this._loadedOrder.length > MAX_LOADED_DEFERRED) {
+        this.loadedTools.delete(this._loadedOrder.shift());
+      }
+    }
+  }
+
+  _unloadDeferred() {
+    this.loadedTools.clear();
+    this._loadedOrder = [];
+  }
+
+  // tool_search implementation: keyword-score deferred tools by name +
+  // description, load the best matches, return their full schemas.
+  searchTools(args = {}) {
+    const query = String(args.query || "").trim();
+    if (!query) return "ERROR: query is required (keywords describing the capability you need).";
+    const limit = Math.max(1, Math.min(8, Number(args.limit) || 5));
+    const tokens = [...new Set(query.toLowerCase().split(/[^a-z0-9_]+/).filter((t) => t.length > 1))];
+    const deferred = this.tools.filter((t) => !CORE_TOOL_NAMES.has(t.name) && t.name !== "tool_search");
+    const scored = deferred
+      .map((t) => {
+        const name = t.name.toLowerCase();
+        const hay = `${name} ${(t.description || "").toLowerCase()}`;
+        let score = name === query.toLowerCase() ? 10 : 0;
+        for (const tok of tokens) {
+          if (name.includes(tok)) score += 3;
+          else if (hay.includes(tok)) score += 1;
+        }
+        return { t, score };
+      })
+      .filter((s) => s.score > 0)
+      .sort((a, b) => b.score - a.score);
+    const alreadyCore = this.tools
+      .filter((t) => CORE_TOOL_NAMES.has(t.name) && tokens.some((tok) => `${t.name} ${t.description || ""}`.toLowerCase().includes(tok)))
+      .map((t) => t.name);
+    const picks = scored.slice(0, limit).map((s) => s.t);
+    for (const t of picks) this._loadTool(t.name);
+    if (!picks.length) {
+      return (
+        `No deferred tools match "${query}".` +
+        (alreadyCore.length ? ` Already available: ${alreadyCore.join(", ")}.` : "") +
+        ` Try broader keywords (e.g. "place", "sync", "viewport", "profile store", "task").`
+      );
+    }
+    const blocks = picks.map((t) => `### ${t.name}\n${t.description || ""}\nparameters: ${JSON.stringify(t.inputSchema || {})}`);
+    return (
+      `Loaded ${picks.length} deferred tool(s) for this session (now callable): ${picks.map((t) => t.name).join(", ")}. ` +
+      `Load only what the task needs — each loaded schema costs tokens on every request.` +
+      (alreadyCore.length ? ` Already-core matches: ${alreadyCore.join(", ")}.` : "") +
+      `\n\n${blocks.join("\n\n")}`
+    );
+  }
+
+  _deferredSection() {
+    if (!this.lazyTools) return "";
+    const deferred = this.tools.filter((t) => !CORE_TOOL_NAMES.has(t.name) && t.name !== "tool_search");
+    if (!deferred.length) return "";
+    const groups = new Map();
+    for (const t of deferred) {
+      const g = t.name.split("_")[0] + "_*";
+      groups.set(g, (groups.get(g) || 0) + 1);
+    }
+    const loaded = this.loadedTools.size ? ` Loaded this session: ${[...this.loadedTools].join(", ")}.` : "";
+    return (
+      `\nDeferred tools (not loaded by default, ${deferred.length} total): ` +
+      `${[...groups.entries()].map(([g, n]) => `${g} (${n})`).join(", ")}. ` +
+      `When a task needs one, call tool_search with keywords for the capability (e.g. "impact analysis", "sync preview", "web search") — it loads the full schema for this session. ` +
+      `Never guess parameters for a tool you haven't loaded.${loaded}\n`
+    );
   }
 
   systemPrompt() {
@@ -128,7 +254,7 @@ Rules:
 - 3D models: ONE forge_import with a full JSON scene (Model; Part children Size/Position {X,Y,Z}, Color {R,G,B} floats, Material, Anchored=true; property is Color not Color3). NEVER repeated forge_create (broken geometry). After visual changes forge_viewport {small:true} to SEE; fix in place, don't rebuild unless asked.
 - Be concise; show code only when asked or just written.
 - Local only: no telemetry/backend; only the configured provider sees prompts.
-${skillIndexText() ? "\n" + skillIndexText() + "\n" : ""}${this._memorySection()}
+${this._deferredSection()}${skillIndexText() ? "\n" + skillIndexText() + "\n" : ""}${this._memorySection()}
 Current state:
 - Model: ${this.model} (${this.providerName}${this.route ? `, ${this.route.reason}` : ""}${PROVIDERS[this.providerName] && PROVIDERS[this.providerName].hasFreeTier && this.cfg.freeFirst !== false ? ", free tier" : ""})
 - ${studio.join(" ")}${
@@ -231,47 +357,58 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
     this.history.push({ role: "user", text: userText });
 
     const usageBefore = { ...this.totalUsage };
-    const out = await runAgent(
-      this.cfg,
-      this.provider,
-      this.history,
-      system,
-      this.tools,
-      {
-        onText: (d) => this.ui.onText && this.ui.onText(d),
-        onAssistantDone: (text) => this.ui.onAssistantDone && this.ui.onAssistantDone(text),
-        onToolStart: (tool, args) => this.ui.onToolStart && this.ui.onToolStart(tool, args),
-        onToolEnd: (tool, args, result) => this.ui.onToolEnd && this.ui.onToolEnd(tool, args, result),
-        onIter: (n, total) => this.ui.onStatus && this.ui.onStatus(`thinking… (step ${n}/${total})`),
-        onUsage: (u) => {
-          this.totalUsage = u;
-          this.cfg._usageTotals = u; // shared with context_dashboard tool
-        },
-        onNotice: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
-        onDone: () => this.ui.onStatus && this.ui.onStatus("done"),
-        onAborted: () => this.ui.onInfo && this.ui.onInfo("aborted"),
-        onError: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
-        shouldAbort: () => this.aborted,
-        abortSignal: this._controller.signal,
-        approve: (name, args, opts = {}) => {
-          // Destructive calls (publish/delete-shaped/broad targets, see
-          // toolrun.classifyToolRisk) ALWAYS prompt — yolo and remembered
-          // "always" approvals never silently cover them.
-          if (!opts.destructive && (this.cfg.approve === "yolo" || this._alwaysApprove.has(name))) return Promise.resolve(true);
-          if (this.ui.promptApproval) {
-            return this.ui.promptApproval(name, args, opts).then((ok) => {
-              if (ok === "always") this.alwaysApprove(name);
-              return ok === true || ok === "always";
-            });
-          }
-          // Non-interactive fallback: ordinary tools keep the historical
-          // auto-approve, but destructive calls FAIL CLOSED — a headless
-          // run must never silently publish/delete just because there was
-          // nobody to ask. (Interactive sessions always prompt above.)
-          return Promise.resolve(!opts.destructive);
-        },
+    const providerRef = this.provider;
+    const ioRef = {
+      allTools: this.tools,
+      onText: (d) => this.ui.onText && this.ui.onText(d),
+      onAssistantDone: (text) => this.ui.onAssistantDone && this.ui.onAssistantDone(text),
+      onToolStart: (tool, args) => {
+        const n = typeof tool === "string" ? tool : tool && tool.name;
+        if (this.lazyTools && n && !CORE_TOOL_NAMES.has(n)) this._loadTool(n);
+        if (this.ui.onToolStart) this.ui.onToolStart(tool, args);
+      },
+      onToolEnd: (tool, args, result) => this.ui.onToolEnd && this.ui.onToolEnd(tool, args, result),
+      onIter: (n, total) => this.ui.onStatus && this.ui.onStatus(`thinking… (step ${n}/${total})`),
+      onUsage: (u) => {
+        this.totalUsage = u;
+        this.cfg._usageTotals = u; // shared with context_dashboard tool
+      },
+      onNotice: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
+      onDone: () => this.ui.onStatus && this.ui.onStatus("done"),
+      onAborted: () => this.ui.onInfo && this.ui.onInfo("aborted"),
+      onError: (msg) => this.ui.onWarn && this.ui.onWarn(msg),
+      shouldAbort: () => this.aborted,
+      abortSignal: this._controller.signal,
+      approve: (name, args, opts = {}) => {
+        // Destructive calls (publish/delete-shaped/broad targets, see
+        // toolrun.classifyToolRisk) ALWAYS prompt — yolo and remembered
+        // "always" approvals never silently cover them.
+        if (!opts.destructive && (this.cfg.approve === "yolo" || this._alwaysApprove.has(name))) return Promise.resolve(true);
+        if (this.ui.promptApproval) {
+          return this.ui.promptApproval(name, args, opts).then((ok) => {
+            if (ok === "always") this.alwaysApprove(name);
+            return ok === true || ok === "always";
+          });
+        }
+        // Non-interactive fallback: ordinary tools keep the historical
+        // auto-approve, but destructive calls FAIL CLOSED — a headless
+        // run must never silently publish/delete just because there was
+        // nobody to ask. (Interactive sessions always prompt above.)
+        return Promise.resolve(!opts.destructive);
+      },
+      };
+    let out = await runAgent(this.cfg, providerRef, this.history, system, () => this.requestTools(), ioRef);
+    // A too_large (HTTP 413) failure with deferred tools loaded usually
+    // means searched schemas pushed the request over a low per-minute
+    // token cap (free tiers). Unload them and retry once with the core
+    // set alone; the model can re-search for only what it needs.
+    if (!out.ok && out.errorKind === "too_large" && this.loadedTools.size > 0) {
+      this._unloadDeferred();
+      if (this.ui.onWarn) {
+        this.ui.onWarn("request too large for this provider's per-minute token cap \u2014 unloaded searched tools, retrying with the core set");
       }
-    );
+      out = await runAgent(this.cfg, providerRef, this.history, system, () => this.requestTools(), ioRef);
+    }
 
     this._recordMemory(userText, historyBefore, out);
 

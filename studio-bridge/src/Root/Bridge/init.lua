@@ -205,7 +205,8 @@ function Bridge.start(plugin)
 		return plugin:GetSetting("Url")
 	end)
 	if ok and url and url ~= "" then
-		Settings.Url = url
+		-- HttpService rejects literal private IPs; normalize legacy saved URLs
+		Settings.Url = (url:gsub("^http://127%.0%.0%.1", "http://localhost"))
 	end
 	local okToken, token = pcall(function()
 		return plugin:GetSetting("Token")
@@ -345,7 +346,7 @@ function Bridge.start(plugin)
 		Parent = root,
 	})
 	saveBtn.MouseButton1Click:Connect(function()
-		Settings.Url = trim(urlBox.Text or "")
+		Settings.Url = (trim(urlBox.Text or ""):gsub("^http://127%.0%.0%.1", "http://localhost"))
 		Settings.Token = trim(tokenBox.Text or "")
 		pcall(function()
 			plugin:SetSetting("Url", Settings.Url)

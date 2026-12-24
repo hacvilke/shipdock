@@ -56,7 +56,13 @@ function cachedTokensFromUsage(usage) {
  * returns { ok, text, usage: {input_tokens, output_tokens}, iterations }
  */
 export async function runAgent(cfg, provider, history, system, tools, io) {
-  const toolByName = new Map(tools.map((t) => [t.name, t]));
+  // `tools` may be a static array or a () => array resolver, re-evaluated
+  // every iteration (deferred/lazy tool loading: the session grows the
+  // advertised set as the model discovers tools). Execution always uses
+  // the full registry — io.allTools when supplied (lazy mode), else the
+  // static array / a one-time snapshot of the resolver.
+  const registry = io.allTools || (Array.isArray(tools) ? tools : tools());
+  const toolByName = new Map(registry.map((t) => [t.name, t]));
   const maxIterations = cfg.maxIterations || 12;
   let totalUsage = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 };
   let finalText = "";
@@ -95,7 +101,7 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
           maxTokens: cfg.maxTokens,
           system,
           messages: requestMessages,
-          tools,
+          tools: typeof tools === "function" ? tools() : tools,
           signal: io.abortSignal,
         },
         { onText: io.onText }
@@ -107,7 +113,7 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
       }
       // B-11: provider errors can echo the caller's key — scrub before display.
       io.onError && io.onError(redactSecrets(e instanceof ProviderError ? e.message : String(e.message || e), secretsFromConfig(cfg)));
-      return { ok: false, error: true, text: finalText, usage: totalUsage, iterations: iter - 1 };
+      return { ok: false, error: true, errorKind: e instanceof ProviderError ? e.kind : null, text: finalText, usage: totalUsage, iterations: iter - 1 };
     }
 
     for (const item of requestMessages) {
