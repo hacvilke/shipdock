@@ -123,7 +123,7 @@ export class TUI {
           process.exit(0);
         }
         this.ctrlCTime = now;
-        this.out.write("\r\n" + dim("press Ctrl+C again to exit") + "\r> ");
+        this.out.write("\r\n" + dim("press Ctrl+C again to exit") + "\r" + cyan(bold("you> ")));
         this.buffer = "";
       } else if (ch === "\x04") {
         // Ctrl+D
@@ -164,7 +164,7 @@ export class TUI {
     const width = this.buffer.length;
     this.historyIndex = this.historyIndex === -1 ? this.history.length - 1 : Math.min(this.history.length - 1, Math.max(0, this.historyIndex + dir));
     const entry = this.history[this.historyIndex] || "";
-    this.out.write("\r" + CLEAR_LINE + "> " + entry + " ".repeat(Math.max(0, width - entry.length)));
+    this.out.write("\r" + CLEAR_LINE + cyan(bold("you> ")) + entry + " ".repeat(Math.max(0, width - entry.length)));
     this.buffer = entry;
   }
 
@@ -402,7 +402,8 @@ export class TUI {
   // ---------------- turn rendering ----------------
 
   async _runTurn(text) {
-    this.out.write(cyan(bold("you> ")) + text + "\n");
+    // No user-line echo: the prompt line the user typed on already shows
+    // "you> <text>" in scrollback exactly once.
     this.busy = true;
     this._resetSegment();
     this._costStatus = null;
@@ -422,7 +423,10 @@ export class TUI {
 
   _printPrompt() {
     this._stopSpinner();
-    this.out.write(cyan("> "));
+    // The prompt IS the user-turn label: the typed line stays in scrollback
+    // as the single committed "you> …" record (echoing it again in
+    // _runTurn duplicated every message).
+    this.out.write(cyan(bold("you> ")));
   }
 
   // ---------------- live-region plumbing ----------------

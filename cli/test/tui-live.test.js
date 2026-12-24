@@ -143,10 +143,19 @@ test("tui live path: full turn commits cleanly into the fake terminal", async (t
   events.onStatus = (m) => ui.onStatus(m);
   events.promptApproval = (n, a) => ui.promptApproval(n, a);
 
-  // "do the thing" — then answer the approval prompt the way a user would
-  const turn = ui._runTurn("do the thing");
-  process.nextTick(() => ui._onData("y"));
-  await turn;
+  // Type the message at the prompt the way a user would (the prompt line
+  // itself is the one committed user line — no separate echo), then answer
+  // the approval prompt when it appears.
+  ui._printPrompt();
+  ui._onData("do the thing\r");
+  for (let i = 0; i < 100 && !ui.charMode; i++) await new Promise((r) => setTimeout(r, 10));
+  ui._onData("y");
+  for (let i = 0; i < 200; i++) {
+    const probe = [];
+    for (let n = 0; n < term.rows; n++) probe.push(term.line(n));
+    if (probe.join("\n").includes("All done")) break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
 
   const lines = [];
   for (let n = 0; n < term.rows; n++) lines.push(term.line(n));
@@ -165,5 +174,5 @@ test("tui live path: full turn commits cleanly into the fake terminal", async (t
   // no leftover spinner glyphs in the committed history
   assert.ok(!/[⠋⠙⠸⠼⠦⠧⠇⠏]/.test(joined), "no stale spinner chars committed");
   // prompt sits on a fresh line below everything
-  assert.equal(term.line(term.y), ">", "prompt below committed region");
+  assert.equal(term.line(term.y), "you>", "prompt below committed region");
 });

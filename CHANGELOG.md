@@ -3,6 +3,15 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.29.3 — 2026-12-21 — User messages no longer print twice in the TUI
+
+The raw-mode prompt echoed typed input at a `> ` prompt, then
+_runTurn printed a second styled `you>` line — every message
+appeared twice in scrollback. The prompt is now the styled
+`you>` label itself and the echo is gone: typed lines commit
+exactly once, in both live and legacy rendering. History
+navigation and the Ctrl+C hint line use the same prompt.
+
 ## 0.29.2 — 2026-12-21 — No glyph markers beside tools; usage footer fixed properly
 
 Tool lines drop the ⏺ marker (renders as tofu in common Windows
