@@ -441,7 +441,14 @@ export class TUI {
     if (partial) lines.push(partial);
     const first = lines.findIndex((l) => l && l.some((s) => s.text));
     if (first === -1) return [];
-    lines[first] = [{ text: "ShipDock> ", attr: ATTR.MAGENTA | ATTR.BOLD }, ...lines[first]];
+    const firstText = lines[first].map((s) => s.text).join("");
+    if (firstText.startsWith("┌")) {
+      // Table-first segment: header on its own line so the border row
+      // stays aligned (and never wraps from the extra header width).
+      lines.splice(first, 0, [{ text: "ShipDock> ", attr: ATTR.MAGENTA | ATTR.BOLD }]);
+    } else {
+      lines[first] = [{ text: "ShipDock> ", attr: ATTR.MAGENTA | ATTR.BOLD }, ...lines[first]];
+    }
     return lines;
   }
 
@@ -480,8 +487,7 @@ export class TUI {
 
   _finalizeMd() {
     if (this._md) {
-      const tail = this._md.finishLines();
-      if (tail) this._segLines.push(tail);
+      for (const l of this._md.finishAllLines()) this._segLines.push(l);
       this._md = null;
     }
   }
@@ -561,14 +567,14 @@ export class TUI {
 
   onAssistantDone() {
     if (this._md) {
-      const tail = this._md.finishLines();
+      const tail = this._md.finishAllLines();
       this._md = null;
-      if (tail) {
+      if (tail.length) {
         if (this._liveOK) {
-          this._segLines.push(tail);
+          for (const l of tail) this._segLines.push(l);
           this._liveRefresh();
         } else {
-          this.out.write(segsToAnsi(tail) + "\n");
+          this.out.write(tail.map(segsToAnsi).join("\n") + "\n");
         }
       }
     }
