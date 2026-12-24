@@ -183,6 +183,23 @@ test("groq: routes through its own key + base URL", async () => {
   server.close();
 });
 
+test("groq/openai-compat: prompt_tokens/completion_tokens normalize to input/output tokens", async () => {
+  const server = await startMockOpenAI();
+  const cfg = { groqKey: "k", groqBaseUrl: `http://127.0.0.1:${server.address().port}` };
+  const r = await groqChat(cfg, {
+    model: "llama-3.3-70b-versatile",
+    messages: [
+      { role: "user", text: "hi" },
+      { role: "assistant", text: null, calls: [{ id: "1", name: "echo", args: {} }] },
+      { role: "tool", id: "1", name: "echo", result: "pong" },
+    ],
+  }, {});
+  assert.equal(r.text, "Done!");
+  assert.equal(r.usage.input_tokens, 20, "prompt_tokens mapped (usage footer must not read 0)");
+  assert.equal(r.usage.output_tokens, 4, "completion_tokens mapped");
+  server.close();
+});
+
 test("groq: max_tokens is sent so one response can't exceed output-TPM", async () => {
   const server = await startMockOpenAI();
   const cfg = {

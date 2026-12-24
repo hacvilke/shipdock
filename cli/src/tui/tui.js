@@ -350,6 +350,17 @@ export class TUI {
     const s = this.session;
     const lines = [bold("ShipDock doctor")];
     lines.push(`${s.providerName ? green("●") : yellow("○")} provider: ${s.providerName} (${s.model})`);
+    try {
+      const r = s.usageReport();
+      const a = r.actualUsage || {};
+      const pct = r.contextWindowTokens ? Math.round((100 * (r.estimatedHistoryTokens || 0)) / r.contextWindowTokens) : null;
+      lines.push(
+        `${green("●")} session: ↑${(a.input_tokens || 0).toLocaleString()} ↓${(a.output_tokens || 0).toLocaleString()} tok` +
+          (a.cached_tokens ? ` (cached ${a.cached_tokens.toLocaleString()})` : "") +
+          ` · ctx ~${(r.estimatedHistoryTokens || 0).toLocaleString()}${r.contextWindowTokens ? `/${r.contextWindowTokens.toLocaleString()} (${pct}%)` : ""}` +
+          ` · est. $${r.estimatedCostUsd != null ? r.estimatedCostUsd.toFixed(4) : "\u2014"}`
+      );
+    } catch { /* usage summary is best-effort in /doctor */ }
     lines.push(`${green("●")} config dir + bridge port ${s.cfg.bridge.port} (see /studio)`);
     lines.push(
       dim("  place engine: .rbxlx/.rbxmx full · .rbxl LZ4 read/edit · run `shipdock doctor` in a terminal for rojo/luau/publishing checks")
@@ -572,7 +583,7 @@ export class TUI {
     this._toolOutSeq += 1;
     this._toolOutputs.push({ id: this._toolOutSeq, tool: tool.name, args: argsStr, full: "" });
     if (this._toolOutputs.length > 30) this._toolOutputs.shift();
-    this.out.write(`  ${cyan("⏺")} ${bold(tool.name)}${dim(`(${argsStr})`)} ${dim(`[${this._toolOutSeq}]`)}\n`);
+    this.out.write(`  ${bold(cyan(tool.name))}${dim(`(${argsStr})`)} ${dim(`[${this._toolOutSeq}]`)}\n`);
     if (this._liveOK) this.live.begin();
     this._startSpinner("running " + tool.name + "…");
   }
@@ -589,9 +600,9 @@ export class TUI {
     const first = r.split("\n")[0].slice(0, 120);
     const more = (r.length > 120 || r.includes("\n")) && last ? dim(` (more: /out ${last.id})`) : "";
     if (r.startsWith("ERROR")) {
-      this.out.write(`    ${red("⎿")} ${red(first)}\n`);
+      this.out.write(`    ${red("›")} ${red(first)}\n`);
     } else {
-      this.out.write(`    ${dim("⎿")} ${first}${more}\n`);
+      this.out.write(`    ${dim("›")} ${first}${more}\n`);
     }
     if (this._liveOK) this.live.begin();
     this._startSpinner("thinking…");

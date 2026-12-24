@@ -68,9 +68,9 @@ test("expandable tool output: /out lists and shows full results", () => {
   ui.onToolEnd(tool, {}, "no instances matched (pattern='tree', class='')");
   const all = () => writes.join("");
 
-  assert.match(all(), /⏺.*forge_find.*\[1\]/);
-  assert.match(all(), /⏺.*forge_find.*\[2\]/);
-  assert.match(all(), /⎿.*found 3 instance\(s\)/);
+  assert.match(all(), /forge_find.*pattern.*\[1\]/);
+  assert.match(all(), /forge_find.*pattern.*\[2\]/);
+  assert.match(all(), /›.*found 3 instance\(s\)/);
   assert.match(all(), /more: \/out 1/, "multi-line result gets an expand hint");
   assert.ok(!/more: \/out 2/.test(all()), "single-line result has no hint");
 

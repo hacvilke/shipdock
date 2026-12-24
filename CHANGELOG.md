@@ -3,6 +3,17 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.29.2 — 2026-12-21 — No glyph markers beside tools; usage footer fixed properly
+
+Tool lines drop the ⏺ marker (renders as tofu in common Windows
+fonts and reads as decoration): bold cyan tool name, dim args.
+Result lines use a plain dim ›. Fixed the 0.29.1 usage mapping —
+the accumulator starts at 0 so the null check never fired; Groq
+prompt/completion tokens now reach the session footer (↑/↓ no
+longer read 0), with a mock-transport regression test. /doctor
+gains a session line:↑/↓ tokens, context estimate vs window,
+estimated cost.
+
 ## 0.29.1 — 2026-12-21 — TUI visual upgrade, usage fix, player-simulation skill
 
 The TUI adopts the visual language of Claude Code/OpenCode without

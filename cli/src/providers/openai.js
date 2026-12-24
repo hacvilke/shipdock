@@ -181,8 +181,8 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
         // OpenAI-compat names (prompt_tokens/completion_tokens on Groq,
         // OpenRouter, OpenAI) -> canonical input/output tokens, otherwise
         // the session usage footer reads 0 despite real usage.
-        if (usage.input_tokens == null && usage.prompt_tokens != null) usage.input_tokens = usage.prompt_tokens;
-        if (usage.output_tokens == null && usage.completion_tokens != null) usage.output_tokens = usage.completion_tokens;
+        if (!usage.input_tokens && usage.prompt_tokens != null) usage.input_tokens = usage.prompt_tokens;
+        if (!usage.output_tokens && usage.completion_tokens != null) usage.output_tokens = usage.completion_tokens;
       }
       const choice = (d.choices || [])[0];
       if (!choice) return;
