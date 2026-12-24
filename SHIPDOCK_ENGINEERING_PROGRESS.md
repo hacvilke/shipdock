@@ -203,7 +203,12 @@ sent users looking for an output problem that doesn't exist.
   explanation distinguishes TPM (input + output combined) and says a
   request larger than the cap cannot be admitted by waiting.
   Identical provider errors are printed once per turn (later attempts
-  are narrated by the recovery warnings). `searchTools` now:
+  are narrated by the recovery warnings). A rate-limit wait now always
+  earns its retry while attempts remain (`rateWaits <= 2 && attempt < 2`):
+  live Groq runs showed the previous `attempt === 0` condition giving up
+  exactly when the unload rung had run first and waiting was the only
+  remaining remedy — per-minute buckets refill continuously and a single
+  retry-after can undershoot while earlier tokens age out. `searchTools` now:
   segment-exact name matches (e.g. "web"→`web_search`,
   "roblox"→`roblox_*`) sort first and cap the load at 3; results
   carry compact `name(arg?: type, …)` signatures instead of full
@@ -222,7 +227,7 @@ sent users looking for an output problem that doesn't exist.
 
 ### Regression tests (actual results)
 
-- New `cli/test/pipeline_reliability.test.js`: **10/10** — TUI retry
+- New `cli/test/pipeline_reliability.test.js`: **11/11** — TUI retry
   replay gone (partial renders once); cross-turn stale greeting gone
   (previous answer count stays 1 through a fast-failing next turn);
   `maxTokens` fitted to budget headroom (with floor, no-basis
@@ -239,16 +244,35 @@ sent users looking for an output problem that doesn't exist.
   provider_headers, tui, tui-live, agent, adversarial — all pass
   (the pre-existing payload-413 unload test still passes via the
   blunter rung; pre-send fit test unchanged).
-- Full CLI suite: **457 pass / 0 fail / 1 skipped (458)**. Server:
+- Full CLI suite: **458 pass / 0 fail / 1 skipped (459)**. Server:
   **26/26**. Offline e2e demo: OK.
 
 ### Remaining limitations (honest)
 
-- **Live Groq smoke test not run in this session**: no API key was
-  present in the audit environment, so the greeting → web-table →
-  unrelated-follow-up sequence is verified only against mocks.
-  Re-run with a fresh short-lived key before claiming live
-  validation.
+- **Live Groq smoke test run 2026-12-21** (key via env only; route
+  `groq:openai/gpt-oss-120b`, free-tier 8K TPM): greeting turn PASS;
+  unrelated follow-up PASS ("capital of France is Paris", no stale
+  content, itself recovered through a TPM wait). The web-table turn
+  demonstrated every mechanism live — relevant deferred discovery
+  (`web_search`/`project_search`, and on another run the three
+  `roblox_*` lookups, ≤3 loaded), searched tools executed, TPM cap
+  learned from headers, surgical unload announced by name, waits
+  honoring provider retry-after, intact history — but did not produce
+  final table text within bounded recovery on this route: baseline
+  input (system + core tools) is ~4.8K tokens, so a two-iteration
+  tool turn needs ~9–10K tokens inside one TPM minute against an 8K
+  cap (and on runs that completed, the reasoning model spent the
+  fitted allowance without emitting content). That is route capacity,
+  not pipeline behavior — the table flow itself is verified by the
+  mocked regression suite. A higher-TPM route (or leaner input) is
+  required to complete such a turn live in one minute.
+- Observation (pre-existing, not changed here): with an empty config,
+  Groq routing falls back to `llama-3.3-70b-versatile`, which returned
+  HTTP 404 model_not_found for the smoke key. Fresh-install default
+  model freshness is a separate follow-up.
+- (Superseded note: an earlier draft of this section said no live smoke
+  was run because no key was present; the key was supplied later in the
+  same session and the runs above are its results.)
 - First-ever request on a route has no learned TPM cap until the
   first response headers (`noteRateHints` on success) or first
   TPM-shaped error; the agent-loop cap therefore applies from the
