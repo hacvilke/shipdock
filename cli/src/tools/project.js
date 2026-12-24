@@ -163,7 +163,7 @@ export function projectTools({ cwd, luauAnalyzePath }) {
     {
       name: "project_run",
       description:
-        "Run a command in the project root (e.g. 'rojo build -o dist/ShipDock.rbxm', 'node --test test/', 'luau-analyze src/…'). 60s timeout. Use for builds and checks, not long-running servers.",
+        "Run a command in the project root (e.g. 'rojo build -o dist/game.rbxl', 'node --test test/'). 60s timeout; builds/checks only, not servers.",
       inputSchema: {
         type: "object",
         properties: { command: { type: "string", description: "Shell command to run" } },

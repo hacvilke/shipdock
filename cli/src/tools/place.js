@@ -58,12 +58,12 @@ export function placeTools({ cwd }) {
     {
       name: "place_inspect",
       description:
-        "Index a Roblox place/model FILE (.rbxl/.rbxlx/.rbxm/.rbxmx) without Studio: instance/class counts, every script with its require() graph, DataStores, remotes and who references them, UI roots, and warnings. ALWAYS run this before editing a place file.",
+        "Index a place/model FILE (.rbxl/.rbxlx/.rbxm/.rbxmx) without Studio: counts, scripts + require graph, DataStores, remotes + references, UI roots, warnings. ALWAYS run before editing a place file.",
       inputSchema: {
         type: "object",
         properties: {
           path: { type: "string", description: "Place file, relative to the project root (e.g. game.rbxlx)" },
-          runtime: { type: "boolean", description: "Show the Studio-overlay (runtime-confirmed UI) view stored by place_import_runtime, if any" },
+          runtime: { type: "boolean", description: "Show runtime-confirmed UI overlay from place_import_runtime, if any" },
         },
         required: ["path"],
         additionalProperties: false,
@@ -96,7 +96,7 @@ export function placeTools({ cwd }) {
     {
       name: "place_query_context",
       description:
-        "Rank scripts/remotes/UI by relevance to a request with dependency closure (requires, required-by, same-remote peers, services, DataStores) and suggested first reads. Prefer this over guessing which scripts own a feature — run it before editing anything non-trivial.",
+        "Rank scripts/remotes/UI by relevance to a request, with dependency closure (requires, required-by, same-remote peers) + suggested first reads. Run before non-trivial edits instead of guessing which scripts own a feature.",
       inputSchema: {
         type: "object",
         properties: {
@@ -117,7 +117,7 @@ export function placeTools({ cwd }) {
     {
       name: "place_lint",
       description:
-        "Full local quality gate for a place file: structural validation + intelligence warnings + real luau-analyze diagnostics when installed. Reports explicitly what remains unverified (runtime behavior, visuals).",
+        "Local quality gate for a place file: structural validation + intelligence warnings + luau-analyze diagnostics when installed. States what remains unverified (runtime, visuals).",
       inputSchema: {
         type: "object",
         properties: {
@@ -144,7 +144,7 @@ export function placeTools({ cwd }) {
     {
       name: "place_merge",
       description:
-        "Merge a model file (.rbxmx/.rbxm or a place subtree) into a target place under a container path (default: DataModel root). Clash policies: error (default — refuse), suffix (rename incoming _2…), replace (remove existing first, reported). Missing containers are created as Folders and reported. Approval-gated (writes a file).",
+        "Merge a model file (.rbxmx/.rbxm or place subtree) into a target place under a container path (default: DataModel root). Clash: error (refuse) | suffix (_2…) | replace (reported). Missing containers created as Folders. Approval-gated.",
       requiresApproval: true,
       inputSchema: {
         type: "object",
@@ -180,7 +180,7 @@ export function placeTools({ cwd }) {
     {
       name: "place_import_runtime",
       description:
-        "Overlay live Studio GUI observations onto the static index (stored for this session). Pass observations gathered live (forge_run snippet walking PlayerGui/StarterGui, or forge_viewport): [{path,className,name,visible,text?}]. Static facts are never upgraded — only UI entries gain runtime-confirmed evidence. Then place_inspect with runtime:true shows the merged view.",
+        "Overlay live Studio GUI observations onto the static index for this session: [{path,className,name,visible,text?}] from forge_run/forge_viewport. Only UI entries gain runtime evidence; static facts unchanged. View via place_inspect runtime:true.",
       inputSchema: {
         type: "object",
         properties: {
@@ -202,7 +202,7 @@ export function placeTools({ cwd }) {
     {
       name: "physics_audit",
       description:
-        "File-side physics census for a place: BasePart counts by class and Anchored/CanCollide distribution from stored properties. Complements the live forge_physics_audit (open Studio place) with a disk-side view.",
+        "Disk-side physics census: BasePart counts by class + Anchored/CanCollide distribution from stored properties. (Live version: forge_physics_audit.)",
       inputSchema: {
         type: "object",
         properties: { path: { type: "string", description: "Place file" } },
@@ -264,7 +264,7 @@ export function placeTools({ cwd }) {
     {
       name: "place_write_script",
       description:
-        "Replace ONE script's complete Source in a place file by dotted path, then save the file back (XML loses nothing; binary .rbxl is rewritten via string-prop surgery). Approval-gated. Read the script with place_read first and send the COMPLETE new source. For multi-file batches use txn_apply instead (backups + atomic rollback).",
+        "Replace ONE script's complete Source by dotted path and save (XML lossless; binary .rbxl via string-prop surgery). Approval-gated. Read first (place_read), send COMPLETE source. Multi-file: use txn_apply.",
       inputSchema: {
         type: "object",
         properties: {
@@ -322,7 +322,7 @@ export function placeTools({ cwd }) {
     {
       name: "publish_place",
       description:
-        "Publish a built place file (.rbxl or .rbxlx) to Roblox via the Open Cloud API (versionType Published = live, Saved = staged private version). Requires ROBLOX_OPEN_CLOUD_API_KEY + ROBLOX_UNIVERSE_ID + ROBLOX_PLACE_ID in config/env. Approval-gated: this replaces the live game. Files over the documented 10 MiB Open Cloud limit are refused locally before upload; success is reported only after Roblox confirms the new versionNumber.",
+        "Publish a built place via Open Cloud (Published=live, Saved=staged). Needs ROBLOX_OPEN_CLOUD_API_KEY/UNIVERSE_ID/PLACE_ID. Approval-gated — replaces the live game. >10 MiB refused locally.",
       inputSchema: {
         type: "object",
         properties: {
@@ -372,7 +372,7 @@ export function taskTools({ cwd }) {
     {
       name: "task_create",
       description:
-        "Start a structured ShipDock task: a title, optional place file to baseline (its script hashes are snapshotted now), and a checklist. Use for any multi-step change ('redesign inventory + fix shop + update UI') BEFORE editing.",
+        "Start a structured task: title, optional place baseline (script hashes snapshotted), checklist. Use for multi-step changes BEFORE editing.",
       inputSchema: {
         type: "object",
         properties: {
@@ -390,7 +390,7 @@ export function taskTools({ cwd }) {
     },
     {
       name: "task_update",
-      description: "Add a checklist item (text, no itemIndex) or update one: status pending|doing|done|failed plus an optional note. Reopening an item reopens the task.",
+      description: "Add (no itemIndex) or update a checklist item: status pending|doing|done|failed + optional note. Reopening reopens the task.",
       inputSchema: {
         type: "object",
         properties: {
@@ -417,7 +417,7 @@ export function taskTools({ cwd }) {
     {
       name: "task_verify",
       description:
-        "Mechanically verify a task: all items done, place re-parses and validates, scripts diffed against the creation baseline (removed scripts fail verification). Only a passing verification marks the task done — generated code alone never counts as verified.",
+        "Verify a task mechanically: all items done, place re-validates, scripts diffed vs baseline (removed scripts fail). Only PASS marks done — generated code alone never counts.",
       inputSchema: {
         type: "object",
         properties: {
@@ -441,7 +441,7 @@ export function taskTools({ cwd }) {
     {
       name: "task_report",
       description:
-        "Final report for a task: re-runs verification, lists changed/added/removed scripts vs baseline plus new warnings, unresolved items, and what remains unverified by design (runtime, visuals, publishing).",
+        "Final task report: re-verifies, lists changed/added/removed scripts vs baseline + new warnings, unresolved items, unverified-by-design areas.",
       inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
       execute: async (args) => renderTaskReport(root, args.id),
     },
@@ -455,13 +455,13 @@ export function taskTools({ cwd }) {
     {
       name: "task_plan",
       description:
-        "Create a context-planned task: baseline the place, rank relevance for the request, and seed a checklist (inspect suggested reads, check matched systems end-to-end, address in-scope warnings). Refine with task_update after reading the code.",
+        "Create a context-planned task: baseline place, rank relevance for the request, seed checklist (inspect reads, check matched systems, address in-scope warnings). Refine via task_update.",
       inputSchema: {
         type: "object",
         properties: {
           title: { type: "string" },
           place: { type: "string", description: "Place file to baseline (relative to project root, optional)" },
-          query: { type: "string", description: "Feature/request words to scope relevance, e.g. 'shop buy flow'" },
+          query: { type: "string", description: "Feature/request words, e.g. 'shop buy flow'" },
         },
         required: ["title"],
         additionalProperties: false,

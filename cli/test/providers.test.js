@@ -577,3 +577,21 @@ test("secrecy: describeProvider output never contains key material", () => {
     assert.ok(!rendered.includes("SECRET"), `${id} describe leaks a key`);
   }
 });
+
+// ---------------- HTTP 413 (payload over per-minute token cap) ----------------
+
+test("errors: HTTP 413 classifies as too_large, fallback-eligible, actionable message", () => {
+  const e = classify({
+    label: "Groq",
+    providerId: "groq",
+    model: "openai/gpt-oss-120b",
+    status: 413,
+    bodyText: "Request too large for model openai/gpt-oss-120b in organization x on tokens per minute (TPM): Limit 8000, Requested 9143",
+  });
+  assert.equal(e.kind, KINDS.TOO_LARGE);
+  assert.equal(e.retryable, false);
+  assert.equal(isFallbackEligible(e), true);
+  assert.match(e.message, /too large/);
+  assert.match(e.message, /\/model gemini:/);
+  assert.match(e.message, /8000/);
+});

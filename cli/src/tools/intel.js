@@ -50,7 +50,7 @@ export function intelTools({ cwd }) {
     {
       name: "intel_functions",
       description:
-        "Function-level inventory for a place file (static lexical scan): every named function per script with its resolved call edges (same-script calls high confidence, cross-module calls via require() medium/low), plus dead-local candidates. Pass script to scope to one script. Evidence lines included; dynamic dispatch is not visible to a lexical scan — see caveats.",
+        "Per-script function inventory (static): named functions with resolved call edges (same-script high confidence; require() cross-module medium/low) + dead-local candidates. Optional script scopes it. Dynamic dispatch is invisible to a lexical scan.",
       inputSchema: {
         type: "object",
         properties: {
@@ -65,12 +65,12 @@ export function intelTools({ cwd }) {
     {
       name: "intel_impact",
       description:
-        "Impact analysis (static): what depends on / calls / fires×listens-counterparties / contains the target(s)? Targets are script paths, script#function, remote paths or unique remote names, or GUI paths. Results grouped by depth with per-edge evidence and weakest-link confidence. Use BEFORE editing shared modules, remotes, or functions to know the blast radius. Absence of a link is not proof of isolation (dynamic requires/names).",
+        "Blast-radius (static): what depends on/calls/fires-listens to/contains the target(s)? Targets: script paths, script#fn, remote paths/names, GUI paths. By depth, with evidence + weakest-link confidence. Use BEFORE editing shared code. No link ≠ proof of isolation.",
       inputSchema: {
         type: "object",
         properties: {
           path: { type: "string", description: "Place file, relative to the project root" },
-          targets: { type: "array", items: { type: "string" }, description: "One or more targets, e.g. [\"ReplicatedStorage.MathExt\", \"ReplicatedStorage.MathExt#Double\", \"BuyEvent\"]" },
+          targets: { type: "array", items: { type: "string" }, description: "Targets: script paths, script#fn, remote paths/names, GUI paths" },
           depth: { type: "integer", description: "Traversal depth 1-4 (default 2)" },
         },
         required: ["path", "targets"],
@@ -86,7 +86,7 @@ export function intelTools({ cwd }) {
     {
       name: "intel_remote_map",
       description:
-        "Remote flow map for a place file: per RemoteEvent/RemoteFunction/Bindable, who fires/invokes and who listens — attributed to the enclosing function and line where statically resolvable, cross-checked against index buckets, with unresolved names (used in code, no instance in file) listed separately. Pass remote (path or name) to scope.",
+        "Per-remote flow map: who fires/invokes and who listens (function+line attributed where resolvable); unresolved names (used, no instance) listed separately. Optional remote scopes it.",
       inputSchema: {
         type: "object",
         properties: {
@@ -101,7 +101,7 @@ export function intelTools({ cwd }) {
     {
       name: "intel_gui_map",
       description:
-        "GUI↔script map: per ScreenGui/SurfaceGui/BillboardGui root, each element's statically-referencing scripts (literal WaitForChild/literal paths, with function+line attribution) and scripts contained inside the GUI. Elements with no static reference are flagged low-confidence (dynamic lookups may still wire them). Pass gui (root path) to scope.",
+        "Per-GUI-element map: statically-referencing scripts (literal paths, function+line) + contained scripts. No static reference = low confidence (dynamic lookups may wire them). Optional gui scopes it.",
       inputSchema: {
         type: "object",
         properties: {
@@ -116,7 +116,7 @@ export function intelTools({ cwd }) {
     {
       name: "intel_unused",
       description:
-        "Dead-code candidates (static): ModuleScripts no script statically requires, local functions never referenced again in their own script, and GUI elements with no static script reference — each with confidence and explicit caveats (dynamic/asset requires, name mentions, string dispatch). Absence of static evidence is NOT proof: verify before deleting.",
+        "Dead-code candidates: unrequired ModuleScripts, unreferenced local functions, unreferenced GUI elements — with confidence + caveats (dynamic requires, name mentions, string dispatch). Absence of evidence is NOT proof: verify before deleting.",
       inputSchema: {
         type: "object",
         properties: {
@@ -130,7 +130,7 @@ export function intelTools({ cwd }) {
     {
       name: "intel_context",
       description:
-        "Enriched context dossier (static): by script — its functions, requires/required-by, function-attributed remote ops, GUI refs, call edges, services/DataStores; by query — place_query_context ranking with a compact dossier per hit script. Prefer this + intel_impact before editing shared code; read the suggested scripts before changing anything.",
+        "Context dossier (static): by script — functions, requires/required-by, remote ops, GUI refs, call edges, services/DataStores; by query — ranked hits with compact dossiers. Prefer before editing shared code; read suggested scripts first.",
       inputSchema: {
         type: "object",
         properties: {
@@ -138,7 +138,7 @@ export function intelTools({ cwd }) {
           script: { type: "string", description: "Dotted script path for a single-script dossier" },
           query: { type: "string", description: "Feature/request words (alternative to script)" },
           limit: { type: "integer", description: "Query mode: max script dossiers (default 5)" },
-          budgetTokens: { type: "integer", description: "Optional estimated-token budget for query-mode dossiers: keeps highest-ranked dossiers that fit (top hit always kept), reports kept/omitted counts. Estimate is chars/4 based." },
+          budgetTokens: { type: "integer", description: "Token budget (query mode; top hit always kept); reports kept/omitted." },
         },
         required: ["path"],
         additionalProperties: false,

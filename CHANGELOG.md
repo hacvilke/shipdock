@@ -3,6 +3,21 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.28.2 — 2026-12-21 — First-turn payload fits free-tier TPM caps
+
+On low-limit free tiers (e.g. Groq's 8,000 tokens/minute) a first
+message could fail with HTTP 413 before any conversation: the fixed
+overhead alone — system prompt plus tool definitions — measured
+~9,100 tokens. The system prompt is condensed (doctrine preserved,
+now ~6,500 chars) and its redundant full tool-name list removed;
+tool descriptions and schema property text are trimmed throughout
+(the fattest offenders first: `txn_apply`, `intel_*`, sync, place,
+publishing). First-turn overhead without Studio is now ~7,200
+tokens. HTTP 413 responses get a dedicated `too_large` error kind
+with an actionable remedy (switch to a higher-limit model via
+`/model`, or wait a minute) and are fallback-route eligible.
+Payload-budget guardrail tests fail if the overhead regrows.
+
 ## 0.28.1 — 2026-12-21 — Rebuilt plugin binaries
 
 Fresh `ShipDockBridge.rbxm`/`ShipDock.rbxm` builds from the cleaned

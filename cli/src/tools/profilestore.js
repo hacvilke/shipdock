@@ -31,13 +31,13 @@ export function profileStoreTools({ cwd }) {
     {
       name: "profile_store_scaffold",
       description:
-        "Copy the pinned ProfileStore template (vendored upstream ProfileStore.luau + ShipDock ProfileService glue + bootstrap wiring + README + UPSTREAM pin + LICENSE) into the project, byte-identical. Default destination ServerScriptService/ProfileStore — keep the .luau files as siblings. Refuses to overwrite existing files unless force=true. Approval-gated (writes files). Next steps are printed in the result.",
+        "Copy pinned ProfileStore template (vendored ProfileStore.luau + ProfileService glue + bootstrap) byte-identical. Default ServerScriptService/ProfileStore (keep .luau siblings). Refuses overwrite unless force=true. Approval-gated.",
       requiresApproval: true,
       inputSchema: {
         type: "object",
         properties: {
-          dest: { type: "string", description: "Destination directory relative to project root (default: ServerScriptService/ProfileStore)" },
-          force: { type: "boolean", description: "Overwrite existing files (default false — refuses and lists conflicts)" },
+          dest: { type: "string", description: "Destination (default ServerScriptService/ProfileStore)" },
+          force: { type: "boolean", description: "Overwrite existing files (default false)" },
         },
         additionalProperties: false,
       },
@@ -76,11 +76,11 @@ export function profileStoreTools({ cwd }) {
     {
       name: "profile_store_audit",
       description:
-        "Static audit of Luau sources for profile-persistence hazards: unguarded ProfileStore.Mock outside Studio/spec contexts (high — data silently won't persist), direct DataStoreService use bypassing session locking (medium), hardcoded credential-looking literals (medium), and Data mutations near remote handlers needing review (low). The vendored ProfileStore.luau is skipped. Read-only; findings are lexical (static) with confidence — absence is not proof.",
+        "Audit persistence hazards: unguarded .Mock outside Studio/spec (high), DataStore bypass (medium), hardcoded keys (medium), Data mutations near remotes (low). Template skipped. Lexical only — absence ≠ proof.",
       inputSchema: {
         type: "object",
         properties: {
-          path: { type: "string", description: "Subdirectory to scan, relative to project root (default: whole project)" },
+          path: { type: "string", description: "Subdirectory to scan (default: whole project)" },
         },
         additionalProperties: false,
       },

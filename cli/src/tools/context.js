@@ -21,7 +21,7 @@ export function contextTools({ cwd }) {
     {
       name: "context_dashboard",
       description:
-        "Token/context dashboard for this session: active provider+model+route reason, provider-reported input/output/cached tokens, estimated current history size (labelled estimate), context-window utilization when the window is known, estimated cost from the config pricing table (null when unknown — never invented), and persistent-memory stats. Call when the user asks about usage, cost, or context limits.",
+        "Session token/context dashboard: provider+model+route, reported input/output/cached tokens, estimated history size, window utilization when known, estimated cost (null when unknown), memory stats. Use for usage/cost/limit questions.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       execute: async (_args, ctx) => {
         const cfg = (ctx && ctx.cfg) || {};
@@ -45,7 +45,7 @@ export function contextTools({ cwd }) {
     {
       name: "memory_recall",
       description:
-        "Show the bounded persistent-memory summary for this project (objective, unresolved problems, changed/inspected files, findings, last successful operation) recorded from earlier sessions. This is the resume view — earlier conversations are deliberately NOT resent. Read-only.",
+        "Bounded persistent-memory summary (objective, problems, touched files, findings, last success) from earlier sessions — the resume view. Earlier conversations are NOT resent. Read-only.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       execute: async () => {
         const memory = loadMemory(cwd);

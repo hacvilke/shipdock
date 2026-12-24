@@ -7,10 +7,7 @@ export function skillTools() {
     {
       name: "shipdock_skill",
       description:
-        "Load a ShipDock skill: a step-by-step playbook for a specific Roblox job " +
-        "(obby courses, player/character work, UI/HUD, DataStore saves, monetization, visuals). " +
-        "Call it BEFORE starting work that matches a skill in your system prompt's Skills list, " +
-        "and follow the returned playbook (exact tool calls, attribute contracts, pitfalls).",
+        "Load a skill playbook (obby, character, UI/HUD, saves, monetization, visuals) BEFORE matching work; follow its exact tool sequences + contracts. See Skills list in system prompt.",
       inputSchema: {
         type: "object",
         properties: {

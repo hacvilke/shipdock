@@ -130,7 +130,7 @@ export function syncTools({ cwd, bridgeServer }) {
     {
       name: "studio_sync_status",
       description:
-        "Show the disk-side sync journal for a place file: last completed sync, tracked script count, and whether a sync was left interrupted (syncing). Needs no Studio connection (reads .shipdock/sync/ only).",
+        "Disk-side sync journal: last sync, tracked script count, interrupted state. No Studio needed (reads .shipdock/sync/).",
       inputSchema: {
         type: "object",
         properties: { place: { type: "string", description: "Place file, relative to the project root" } },
@@ -142,7 +142,7 @@ export function syncTools({ cwd, bridgeServer }) {
     {
       name: "studio_sync_plan",
       description:
-        "Preview script-source sync between a place file and live Studio WITHOUT changing anything: three-way classification (file=static disk snapshot, Studio=runtime-observed now) — pushes, pulls, creates, and conflicts (both-changed / deletions / first-sync divergence). Conflicts are never auto-resolved. Read-only; needs the bridge tier.",
+        "Preview script sync (changes nothing): three-way classification — pushes, pulls, creates, conflicts (both-changed/deletions/first-sync). File side = static snapshot, Studio side = observed now. Conflicts never auto-resolve. Read-only; needs bridge.",
       inputSchema: {
         type: "object",
         properties: {
@@ -163,14 +163,14 @@ export function syncTools({ cwd, bridgeServer }) {
     {
       name: "studio_sync_apply",
       description:
-        "Execute a script sync: pushes file-changed scripts to Studio (after a Studio checkpoint) and pulls Studio-changed scripts into the file through one transaction (backup + verify + rollback). Conflicts (both-changed, deletions, first-sync divergence) abort the whole sync unless on_conflict explicitly resolves them ('file-wins' | 'studio-wins') — get user approval before choosing a winner. Interrupted applies are journaled; studio_sync_recover rolls them forward. Approval-gated. Script sources only — instance/property drift is not synced.",
+        "Execute sync: checkpoint, push file-changed, pull Studio-changed via one transaction (backup+verify+rollback). Conflicts abort unless on_conflict ('file-wins'|'studio-wins') — user approval first. Interrupted = journaled (studio_sync_recover). Approval-gated. Scripts only.",
       requiresApproval: true,
       inputSchema: {
         type: "object",
         properties: {
           place: { type: "string", description: "Place file, relative to the project root" },
           direction: { type: "string", enum: ["push", "pull", "both"], description: "Default both" },
-          on_conflict: { type: "string", enum: ["file-wins", "studio-wins"], description: "Explicit conflict resolution policy (omit = refuse on any conflict)" },
+          on_conflict: { type: "string", enum: ["file-wins", "studio-wins"], description: "Conflict policy (omit = refuse on any conflict)" },
         },
         required: ["place"],
         additionalProperties: false,
@@ -190,7 +190,7 @@ export function syncTools({ cwd, bridgeServer }) {
     {
       name: "studio_sync_recover",
       description:
-        "Recover a sync interrupted mid-apply (journal status 'syncing'): re-plans from fresh snapshots with the pending operation's recorded options — completed transfers classify unchanged, the rest roll forward. Approval-gated (writes).",
+        "Roll an interrupted sync forward: re-plan from fresh snapshots with recorded options; completed transfers classify unchanged, the rest apply. Approval-gated.",
       requiresApproval: true,
       inputSchema: {
         type: "object",

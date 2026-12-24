@@ -21,6 +21,10 @@ export const ERROR_KINDS = {
   // Rate limit (429). May succeed after the provider's reset window; a
   // fallback route with separate quota may succeed immediately.
   RATE_LIMIT: "rate_limit",
+  // The request payload exceeds the provider's per-minute token cap
+  // (HTTP 413; e.g. Groq free tier 8,000 TPM). The same payload on the
+  // same route can never succeed; a route with a higher cap can.
+  TOO_LARGE: "too_large",
   // The requested model does not exist / is unavailable on this provider
   // (404-class, retired slugs). A fallback route can succeed right away.
   MODEL_UNAVAILABLE: "model_unavailable",
@@ -55,6 +59,7 @@ export class ProviderError extends Error {
 // configured) has a real chance of succeeding. Deliberately excludes
 // BAD_REQUEST (same payload fails everywhere) and ABORTED (user intent).
 const FALLBACK_ELIGIBLE_KINDS = new Set([
+  ERROR_KINDS.TOO_LARGE,
   ERROR_KINDS.CONFIG,
   ERROR_KINDS.AUTH,
   ERROR_KINDS.RATE_LIMIT,
@@ -126,6 +131,15 @@ export function classifyHttpError({ label, providerId, model, status, bodyText =
       `${label} rate limit hit (HTTP 429).${waitHint}${detail ? ` Provider said: ${detail}` : ""} ` +
         `To switch now: /model <provider:model> (e.g. /model gemini:gemini-2.5-flash).`,
       { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: true }
+    );
+  }
+  if (status === 413) {
+    return new ProviderError(
+      `${label} rejected the request as too large for its per-minute token limit (HTTP 413). ` +
+        `ShipDock's fixed overhead (system prompt + tools) counts against that limit, so even a short ` +
+        `first message can exceed free-tier caps (e.g. Groq free: 8,000 tokens/minute). ` +
+        `Switch to a model with a higher limit: /model gemini:gemini-2.5-flash \u2014 or wait ~1 minute and retry.${detail ? ` Provider said: ${detail}` : ""}`,
+      { ...base, kind: ERROR_KINDS.TOO_LARGE, retryable: false }
     );
   }
   if (status === 400 || status === 422) {

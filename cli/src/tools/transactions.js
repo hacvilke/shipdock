@@ -25,7 +25,7 @@ import {
 const OP_SCHEMA = {
   type: "array",
   description:
-    "Operations in one transaction. Kinds: write {path, content} — write a text file; place_script {path, instance, source} — replace one script's Source inside a place file; pack {path, workdir, prune?} — pack an extracted workdir into a place file. Optional per-op: description, dependsOn (paths of ops in this same transaction that must apply first).",
+    "Ops: write{path,content}; place_script{path,instance,source} (replace a script's Source); pack{path,workdir,prune?}. Optional: description, dependsOn.",
   items: {
     type: "object",
     properties: {
@@ -35,7 +35,7 @@ const OP_SCHEMA = {
       instance: { type: "string", description: "place_script: dotted instance path of the script" },
       source: { type: "string", description: "place_script: complete new Luau source" },
       workdir: { type: "string", description: "pack: extracted workdir path" },
-      prune: { type: "boolean", description: "pack: delete place nodes whose extracted file was removed (default false — kept + reported)" },
+      prune: { type: "boolean", description: "pack: delete nodes whose file was removed (default false)" },
       description: { type: "string", description: "Short human-readable label for this op" },
       dependsOn: { type: "array", items: { type: "string" }, description: "Paths of ops in this transaction to apply before this one" },
     },
@@ -49,14 +49,14 @@ export function transactionTools({ cwd }) {
     {
       name: "txn_apply",
       description:
-        "Apply a batch of related file edits as ONE transaction: plans + previews every op (place files are really built and diffed), refuses duplicate/cyclic ops, checks each target's hash for conflicts (files changed on disk since planning abort everything), backs up every overwritten file to .shipdock/backups/<id>/, applies, re-parses + validates written place files (new warnings vs baseline fail), and rolls ALL files back on any failure. With dryRun:true it only returns the preview — nothing is written, no journal created. Approval-gated. Prefer this over several single place_write_script/project_write calls whenever a change spans multiple files.",
+        "Apply related edits as ONE all-or-nothing transaction: plan/preview every op (place files really built+diffed), hash-conflict check, backup (.shipdock/backups/<id>/), apply, re-validate, roll ALL back on failure. dryRun = preview only. Approval-gated. Prefer for multi-file changes.",
       requiresApproval: true,
       inputSchema: {
         type: "object",
         properties: {
           title: { type: "string", description: "Short label for the transaction journal" },
           taskId: { type: "string", description: "Optional ShipDock task id this transaction belongs to" },
-          dryRun: { type: "boolean", description: "Preview only: plan + diff/verify every op, write nothing (default false)" },
+          dryRun: { type: "boolean", description: "Preview only, write nothing (default false)" },
           ops: OP_SCHEMA,
         },
         required: ["ops"],
@@ -84,7 +84,7 @@ export function transactionTools({ cwd }) {
     {
       name: "txn_rollback",
       description:
-        "Undo a COMMITTED transaction by id: restore every file from its backup (files created by the transaction are deleted). Refuses files modified since the transaction committed unless force:true. Approval-gated.",
+        "Undo a committed transaction by id: restore files from backup (created files deleted). Refuses post-commit changes unless force:true. Approval-gated.",
       requiresApproval: true,
       inputSchema: {
         type: "object",
@@ -105,7 +105,7 @@ export function transactionTools({ cwd }) {
     {
       name: "txn_recover",
       description:
-        "Recover INTERRUPTED transactions: a session that died mid-apply leaves a journal at status 'applying' (see txn_list). Recovery restores every touched file from backup (untouched files detected by hash and skipped) and marks the journal recovered. Without id, recovers all interrupted transactions. Approval-gated (writes files).",
+        "Recover interrupted transactions (journal status 'applying'; see txn_list): restore touched files from backup, skip untouched (hash-checked), mark recovered. No id = recover all. Approval-gated.",
       requiresApproval: true,
       inputSchema: {
         type: "object",
@@ -128,13 +128,13 @@ export function transactionTools({ cwd }) {
     {
       name: "txn_list",
       description:
-        "List ShipDock transactions for this project (.shipdock/transactions/): id, status (applying = interrupted mid-apply — run txn_recover), title, file count. Pass an id to txn_rollback to undo a committed transaction.",
+        "List project transactions (.shipdock/transactions/): id, status ('applying' = interrupted — run txn_recover), title, file count.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       execute: async () => renderTransactionList(root),
     },
     {
       name: "txn_show",
-      description: "Show one transaction journal: every file, its backup location, hashes, and any recorded problems.",
+      description: "Show one transaction journal: files, backups, hashes, problems.",
       inputSchema: {
         type: "object",
         properties: { id: { type: "string", description: "Transaction id, e.g. x3" } },
