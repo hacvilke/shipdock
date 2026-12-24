@@ -1,6 +1,6 @@
 {
   "name": "shipdock-cli",
-  "version": "0.29.4",
+  "version": "0.30.0",
   "description": "ShipDock (formerly ShipDock) \u2014 local AI development environment for Roblox games. BYOK, zero backend, zero dependencies.",
   "type": "module",
   "bin": {

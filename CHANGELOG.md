@@ -3,6 +3,34 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.30.0 — 2026-12-21 — Tables, evidence reports, context budgeting, binary hardening
+
+The CLI/TUI upgrade (7 stages). Includes the previously unreleased
+0.29.4 spinner fix below.
+
+- Terminal tables: assistant Markdown tables render as real aligned box
+  tables fitted to the terminal width (ANSI/Unicode/emoji-aware widths,
+  cell wrapping, alignment, narrow-terminal fallback) instead of raw
+  pipes that wrapped into garbage.
+- Evidence-based inspection: `place_inspect` returns a fixed 12-section
+  report classifying findings Verified / Inferred / Potential / Unknown
+  with paths and detection methods. A feature is never reported missing
+  because a script name wasn't found. Undecodable ZSTD binaries return
+  a partial header-level report instead of a dead-end error.
+- Context budgeting: requests are fitted pre-send to a known budget
+  (config, a per-minute cap learned from provider 413s, or 85% of the
+  model window); 413/TPM/429 failures recover with bounded retries —
+  unload searched tools, backoff waits, digest-preserving history
+  compression — and explain themselves. New `/context` command shows
+  the component-token breakdown. The model is never switched silently.
+- Binary reliability: Node ≥22.15 built-in ZSTD decode/encode with CLI
+  fallback (`binaryCapabilities()` reported by `shipdock doctor`),
+  bounds-hardened chunk readers, malformed-file errors that say what's
+  wrong, and verify-before-write builds so failures never clobber files.
+- Output consistency: one inspection renderer across tool, TUI, and CLI;
+  colour contract enforced (green success, yellow warnings, red
+  failures, cyan info, dim secondary).
+
 ## 0.29.4 — 2026-12-21 — Spinner actually animates during thinking
 
 The spinner only started after the first tool call, and in live

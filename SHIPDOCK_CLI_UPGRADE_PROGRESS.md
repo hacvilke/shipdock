@@ -344,4 +344,51 @@ tool lines cyan name + dim args — user-directed, no glyph markers),
 spinner behavior (0.29.4), plain `diff`/`context` renderers (structured
 text with `--json` companions already).
 
-## Stage 7 — Full regression & release (next)
+## Stage 7 — Full regression & release (done)
+
+No new features; verification and release prep.
+
+- **Full CLI suite**: 424 tests — see final run below.
+- **Server suite**: `server/` → **26/26 pass** (untouched by this upgrade).
+- **Lua sources**: untouched (verified via `git diff 67de5e6..HEAD` — no
+  `.lua` files); luau-analyze/rojo toolchain absent in the sandbox
+  (`/tmp/bin` wiped), not re-run. No Lua behavior changed.
+- **Manual smokes**: `shipdock inspect` on the fixture (unified report,
+  box tables at width 80), `shipdock doctor` (truthful ZSTD capability
+  line: "decoded (zstd CLI)" on this sandbox).
+- **Version**: `cli/package.json` 0.29.4 → **0.30.0**; CHANGELOG entry
+  added (notes it folds in the previously unreleased 0.29.4 spinner fix).
+
+### Definition of done — evidence map
+
+| Criterion | Evidence |
+|---|---|
+| Aligned Markdown tables | Stage 2 (`0163192`); `table.test.js` 11 tests incl. width-fit at 80/60/48/40/30, emoji/CJK widths, streaming hold-back+flush |
+| Readable long reports | Stage 3 section caps + `place_inspect {section}` full-detail retrieval + TUI `/out` retention of full tool output |
+| Evidence classifications | Stage 3 (`791504b`); `report.test.js` 8 tests incl. the live-session regression (AI row = Unknown/NOT ruled out, never "None") |
+| Inspections don't blow TPM | Report default caps keep model-facing text ≲10k chars; Stage 4 pre-send fit + learned TPM budgets; `payload_budget` ceilings still enforced (prompt ≤7,800 chars) |
+| Recoverable provider errors handled | Stage 4 (`a03e631`); `context_budget.test.js` 9 tests: TPM learn→wait→retry, context-overflow compression, bounded failure with explanation |
+| Binary capability truthful | Stage 5 (`18334f1`); `binary_reliability.test.js` 8 tests; doctor + partial reports state decode route exactly |
+| Existing functionality/tests intact | Per-stage full runs (386→397→405→414→422→423 pass, 0 fail throughout); Stage 6 (`f4cfaec`) 423/0/1; server 26/26 |
+
+### Final test counts
+
+- Baseline (start): CLI **386 pass / 0 fail / 1 skipped (387)**.
+- Final (0.30.0): CLI **423 pass / 0 fail / 1 skipped (424)**; server
+  **26/26**. Net +37 CLI tests, zero regressions at any stage gate.
+
+### Remaining limitations (carried, documented per stage)
+
+- Tables appear whole when streaming completes (layout needs all rows;
+  shown lines are immutable). Terminal resize mid-turn can cosmetically
+  rewrap one table line until the turn ends.
+- Node built-in ZSTD path is feature-gated but unexecutable on the
+  sandbox's Node 20; verified by code inspection + CLI-path tests.
+  On Node <22.15 without the `zstd` CLI, ZSTD files get the partial
+  report (by design — never a pretend decode).
+- Provider-error recovery replays the turn (pre-existing 413-retry
+  semantics); bounded to ≤3 retries, always announced.
+- A-17 live-Studio gate remains OPEN (mock-verified only, as always).
+
+**Upgrade complete.** Local HEAD carries Stages 2–7 on top of 0.29.4;
+not pushed/published (awaiting maintainer credentials).
