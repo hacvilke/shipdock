@@ -1,5 +1,9 @@
 # ShipDock
 
+<p align="center">
+  <img src="assets/logo.png" width="180" alt="ShipDock logo">
+</p>
+
 [![CI](https://github.com/hacvilke/roforge/actions/workflows/ci.yml/badge.svg)](https://github.com/hacvilke/roforge/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/shipdock-cli)](https://www.npmjs.com/package/shipdock-cli)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
