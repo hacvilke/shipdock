@@ -104,3 +104,162 @@ Verification (actual results):
   origin `main` and published to npm (`shipdock-cli@0.31.1`,
   dist-tag `latest` verified) on 2026-12-21, credentials via temp
   helpers deleted after use.
+
+---
+
+## Addendum 2026-12-21 — Critical AI Request Pipeline & Tool Discovery Reliability Audit (0.31.2)
+
+Trigger: a live terminal log on 0.31.1 in which a successful "hello"
+retry's greeting was redisplayed as the answer to the next request
+("show me a table of well known roblox devs from the web"), after a
+cascade of `tool_search` → token-limit failures. Targeted reliability
+fix, no architecture rewrite, no new dependencies.
+
+### Root causes (traced end-to-end, reproduced with mocks before fixing)
+
+1. **Stale answer = TUI segment lifecycle, not history.** Session
+   history was verified clean by reproduction (user/assistant/tool
+   pairing intact across failed and retried turns; `runAgent` appends
+   an assistant message only on a no-tool-call success). Two display
+   bugs combined: (a) `_runTurn` called `_startSpinner()` — which
+   refreshes the live region immediately — *before* `_resetSegment()`,
+   painting the previous turn's still-buffered segment into the new
+   turn's live region; (b) `_liveCommit()` rendered `_segLines` but
+   never cleared them, so a recovery retry re-rendered the failed
+   attempt's partial segment above the real answer (reproduced:
+   partial text appeared twice), and a fast-failing next turn
+   committed the stale paint permanently.
+2. **False 413s: blind `maxTokens`.** `cfg.maxTokens` defaulted to
+   8000 and was sent verbatim. On an 8K-TPM Groq route the provider
+   counts input + `max_completion_tokens` against the cap, so any
+   real input (system prompt + core tools + history ≈ 3.7K in the
+   incident) 413'd before generating a token — then unloading tools
+   could never fix it, because the 8000 allowance alone consumed the
+   whole bucket. Pre-send budget fit already estimated
+   system+tools+history correctly; the outbound allowance simply
+   never used that headroom.
+3. **Blunt recovery rung.** The first shrink rung unloaded *every*
+   searched tool after one failure, including tools loaded in earlier
+   turns, and the wait warning claimed "Nothing was discarded" even
+   after rungs had modified the request.
+4. **Discovery bloat.** `tool_search` loaded up to 5 (max 8) deferred
+   schemas by loose keyword score (a web-list question loaded five
+   Roblox Studio tools) and returned each full JSON schema in the
+   tool result — billed twice, since the same schemas ride in the
+   next request's tool definitions. `web_search` is a *deferred*
+   tool, so the fix is relevance ordering/capping, not core-constant
+   changes.
+
+Also: Groq TPM was labelled "output tokens/minute" in the
+OpenAI-compatible 429 path. Per Groq's official rate-limit docs TPM
+is a combined input+output cap (cached tokens excluded); the label
+sent users looking for an output problem that doesn't exist.
+
+### Research consulted (official docs; engineering references only)
+
+- Groq rate limits (console.groq.com/docs/rate-limits, fetched this
+  audit): RPM/RPD/TPM/TPD (+ITPM/OTPM for some orgs), org-level;
+  headers `x-ratelimit-limit-tokens` = TPM ceiling,
+  `x-ratelimit-reset-tokens`, `retry-after` on 429 only; cached
+  tokens do not count toward Groq limits (provider-specific — Gemini
+  counts them; budget estimates here stay gross/conservative and
+  never assume cached tokens are free). Oversized single request →
+  413 naming limit/requested; no bucket waiting admits a request
+  larger than the cap itself.
+- OpenAI rate-limit/error docs, Anthropic error docs, OpenRouter
+  error docs (fetched in the 0.31.0 research pass, recorded in
+  SHIPDOCK_RESEARCH_NOTES.md): independent RPM/TPM buckets,
+  `x-should-retry: false` terminal signal, billing-class 429s,
+  mid-stream errors — already handled by the 0.31.0 classifier;
+  this audit reuses those mechanisms unchanged.
+- OpenCode compaction docs and OpenClaw compaction docs [third-party
+  engineering references]: checkpoint + recent-verbatim compaction,
+  overflow compact-once/retry-once, and OpenClaw's documented Groq
+  413 boundary (single request over the per-request ceiling cannot
+  be admitted — explain instead of retrying). ShipDock's existing
+  digest-preserving compression + bounded rung ladder already
+  follows this shape; no new token subsystem was added.
+
+### Fixes (files changed)
+
+- `cli/src/tui/tui.js`: `_runTurn` resets the segment *before*
+  starting the spinner; `_liveCommit` clears `_segLines` once the
+  segment is rendered (both live and early-return paths), so retries
+  and later turns start from an empty segment. No renderer changes.
+- `cli/src/agent.js`: new `effectiveMaxTokens()` — caps the outbound
+  allowance to the resolved basis (`contextWindowFor`: session
+  budget incl. learned TPM cap, explicit tokenBudget, rate hints, or
+  context window) minus calibrated input estimate (system + history
+  + tool definitions), floored at 256; synthesizes the 8000 default
+  when `maxTokens` is unset but a basis is known; unchanged when no
+  basis is known. Tools resolver is now evaluated once per iteration
+  and reused for the estimate and the request.
+- `cli/src/session.js`: recovery's first shrink rung unloads only
+  tools loaded during the failing turn (announced by name, earlier
+  tools explicitly kept); the unload-all rung remains as the next
+  rung when nothing was loaded this turn (preserves the 0.31.0
+  payload-413 recovery contract). Wait warning no longer claims
+  "Nothing was discarded" after reductions; the still-failing
+  explanation distinguishes TPM (input + output combined) and says a
+  request larger than the cap cannot be admitted by waiting.
+  Identical provider errors are printed once per turn (later attempts
+  are narrated by the recovery warnings). `searchTools` now:
+  segment-exact name matches (e.g. "web"→`web_search`,
+  "roblox"→`roblox_*`) sort first and cap the load at 3; results
+  carry compact `name(arg?: type, …)` signatures instead of full
+  JSON schemas. `_fitToBudget` (pre-send, announced) is unchanged
+  except calibration is now also handed to the agent loop via
+  `cfg._tokenCalibration`.
+- `cli/src/providers/openai.js`: 429 TPM wording corrected to
+  "tokens/minute (input + output combined)" with accurate guidance;
+  subkind mapping updated to match. No classification changes.
+- `cli/test/providers.test.js`: the 429 wording assertion updated to
+  the corrected label (+ subkind assert). Diagnosis worth recording:
+  the old assertion's failure initially looked like a process hang —
+  the test's `server.close()` sits after the assertion, so a throw
+  leaves the mock server listening and the suite never exits. Bisect
+  by file isolated it to openai.js; all other suites/files unaffected.
+
+### Regression tests (actual results)
+
+- New `cli/test/pipeline_reliability.test.js`: **10/10** — TUI retry
+  replay gone (partial renders once); cross-turn stale greeting gone
+  (previous answer count stays 1 through a fast-failing next turn);
+  `maxTokens` fitted to budget headroom (with floor, no-basis
+  passthrough, unset-default synthesis); recovery unloads only
+  turn-loaded tools while an earlier-turn tool survives; web query
+  loads `web_search` (≤3 tools, compact signatures, no
+  `"properties"` schema blob); roblox lookup loads
+  `roblox_user_lookup`; incident-style query capped at 3;
+  consecutive-turn response integrity (no substitution/duplication);
+  identical provider errors printed once across attempts; Groq TPM
+  429 wording/subkind via mock fetch. All mocked — no live-provider
+  claims.
+- Existing suites: context_budget, payload_budget,
+  provider_headers, tui, tui-live, agent, adversarial — all pass
+  (the pre-existing payload-413 unload test still passes via the
+  blunter rung; pre-send fit test unchanged).
+- Full CLI suite: **457 pass / 0 fail / 1 skipped (458)**. Server:
+  **26/26**. Offline e2e demo: OK.
+
+### Remaining limitations (honest)
+
+- **Live Groq smoke test not run in this session**: no API key was
+  present in the audit environment, so the greeting → web-table →
+  unrelated-follow-up sequence is verified only against mocks.
+  Re-run with a fresh short-lived key before claiming live
+  validation.
+- First-ever request on a route has no learned TPM cap until the
+  first response headers (`noteRateHints` on success) or first
+  TPM-shaped error; the agent-loop cap therefore applies from the
+  second request onward in the worst case. Recovery still bounds
+  the first failure.
+- Token estimates are the existing chars/4 heuristic (calibrated
+  once per session when the provider supports exact counting);
+  the 256-token `maxTokens` floor means an input that alone exceeds
+  the cap still fails — with an accurate provider-reported
+  explanation rather than a blind retry loop.
+- Publication: 0.31.2 committed locally; push to origin and npm
+  publish pending — no GitHub/npm credentials were present in the
+  audit session environment (values are never stored in this repo;
+  use temp helpers and rotate the previously pasted tokens).

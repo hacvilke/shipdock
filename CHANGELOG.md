@@ -3,6 +3,30 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.31.2 — 2026-12-21 — Request pipeline reliability: no stale answers, fewer false rate-limit failures
+
+Fixes the failure cascade where a rate-limited turn could replay the
+previous answer, and where per-minute token caps rejected requests
+before they started. No commands or config formats changed.
+
+- Terminal display: a failed attempt's partial text is no longer
+  re-rendered above the recovery answer, and the previous turn's
+  answer can no longer reappear inside a later turn.
+- Each request's output-token allowance is now fitted to the known
+  per-minute budget (input + output combined), so requests on
+  low-TPM routes (e.g. Groq free tier) are no longer rejected for a
+  `max_tokens` value that never had room to run.
+- Error messages now describe per-minute token caps accurately
+  (input + output combined), and say whether tools/history were
+  actually modified — no more false "nothing was discarded" claims.
+- Recovery after a too-large failure unloads only the tools loaded
+  during that turn first; tools loaded in earlier turns are kept.
+- Tool discovery loads fewer, better-matched tools and returns compact
+  parameter signatures instead of full schemas (which would be billed
+  again in the next request's tool definitions).
+- Identical provider errors print once per turn instead of once per
+  retry attempt.
+
 ## 0.31.1 — 2026-12-21 — Rendering fix: Markdown tables and headings in every output path
 
 Fixes raw `|---|` tables, raw `#` heading markers, and width overflow
