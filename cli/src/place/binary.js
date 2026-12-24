@@ -8,11 +8,12 @@
 // What ShipDock supports here, honestly:
 //   • LZ4 and uncompressed chunks: full decode of the instance hierarchy,
 //     names, script sources, and the common property types (see TYPE_NAMES).
-//   • ZSTD chunks (Studio's current default): decoded via the optional
-//     external `zstd` CLI when present (see findZstdBin below); without it,
-//     inspecting such a file reports its header + chunk inventory and how
-//     to convert it. Chunk decompression for ZSTD is the one place the
-//     zero-dependency core shells out — deliberate trade-off (Phase 2/3A).
+//   • ZSTD chunks (Studio's current default): decoded via Node ≥22.15's
+//     built-in zlib ZSTD when present, else the optional external `zstd`
+//     CLI (see findZstdBin below); with neither, inspecting such a file
+//     reports its header + chunk inventory and how to convert it — never
+//     a pretend decode. (The CLI fallback is the one place the
+//     zero-dependency core shells out.)
 //   • Writing binary files lives in binary-write.js (Phase 3 Milestone A):
 //     a native serializer (LZ4 encoder built in, ZSTD via the same CLI),
 //     used by build.js after the byte-preserving surgery/Rojo paths.
@@ -25,6 +26,7 @@
 // raw bytes (base64 in the model) and pass through verbatim on write —
 // never decrypted, interpreted, or fabricated (Phase 3B).
 import { spawnSync } from "node:child_process";
+import * as zlib from "node:zlib";
 import { makeNode, setProp, linkParents } from "./model.js";
 import { matrixForRotationId } from "./cframe.js";
 
@@ -46,11 +48,61 @@ export function findZstdBin() {
   return found;
 }
 
+// Built-in ZSTD (Node ≥22.15 ships zlib.zstdDecompressSync; absent on older
+// Node). Feature-detected, never assumed — older runtimes fall back to the
+// external CLI, and with neither, ZSTD files report inventory+guidance.
+export function findZstdBuiltin() {
+  return typeof zlib.zstdDecompressSync === "function";
+}
+
+export function zstdDecoderAvailable() {
+  return findZstdBuiltin() || Boolean(findZstdBin());
+}
+
+export function zstdCompressAvailable() {
+  return typeof zlib.zstdCompressSync === "function" || Boolean(findZstdBin());
+}
+
+// Capability summary for doctor/reporting: what this install can actually
+// decode/encode right now (never aspirational).
+export function binaryCapabilities() {
+  const builtin = findZstdBuiltin();
+  const cli = findZstdBin();
+  return {
+    node: process.version,
+    xml: true,
+    lz4: true,
+    uncompressed: true,
+    zstd: { builtin, cli: cli || null, decode: builtin || Boolean(cli), encode: typeof zlib.zstdCompressSync === "function" || Boolean(cli) },
+  };
+}
+
 export function zstdDecompress(stored, expectedLen) {
+  if (findZstdBuiltin()) {
+    try {
+      const out = zlib.zstdDecompressSync(stored, { maxOutputLength: expectedLen });
+      if (out && out.length === expectedLen) return out;
+    } catch { /* fall through to the CLI decoder */ }
+  }
   const bin = findZstdBin();
   if (!bin) return null;
   const r = spawnSync(bin, ["-d", "-q", "-c"], { input: stored, maxBuffer: 256 * 1024 * 1024 });
   if (r.status !== 0 || !r.stdout || r.stdout.length !== expectedLen) return null;
+  return r.stdout;
+}
+
+// Compress one chunk payload with ZSTD (built-in when available, else the
+// optional CLI). Returns null when no encoder is available.
+export function zstdCompress(payload) {
+  if (typeof zlib.zstdCompressSync === "function") {
+    try {
+      return zlib.zstdCompressSync(payload);
+    } catch { /* fall through to the CLI */ }
+  }
+  const bin = findZstdBin();
+  if (!bin) return null;
+  const r = spawnSync(bin, ["-q", "-c"], { input: payload, maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0 || !r.stdout) return null;
   return r.stdout;
 }
 
@@ -64,7 +116,7 @@ export class ZstdUnsupportedError extends Error {
       
       `binary place uses ZSTD-compressed chunks (current Roblox Studio default) and no zstd decoder is available. ` +
         `Header reports ${inventory.classCount} classes / ${inventory.instanceCount} instances across ${inventory.chunks.length} chunks. ` +
-        `Fixes, in order: (1) install the zstd CLI (https://github.com/facebook/zstd) — ShipDock then decodes ZSTD chunks automatically (or set SHIPDOCK_ZSTD_BIN); ` +
+        `Fixes, in order: (1) install the zstd CLI (https://github.com/facebook/zstd) or use Node \u226522.15 (ships a built-in ZSTD decoder) — ShipDock then decodes ZSTD chunks automatically (or set SHIPDOCK_ZSTD_BIN); ` +
         `(2) open in Studio and Save to File as .rbxlx (XML); (3) rebuild with Rojo (\`rojo build -o game.rbxl\`, LZ4).`
     );
     this.name = "ZstdUnsupportedError";
@@ -166,37 +218,52 @@ class Cursor {
     this.buf = buf;
     this.pos = 0;
   }
+  // Bounds guard: malformed/truncated chunks must fail with an actionable
+  // error — never silent undefined reads, clamped slices, or raw
+  // RangeErrors from deep inside property readers.
+  _need(n) {
+    if (n < 0 || this.pos + n > this.buf.length) {
+      throw new Error(`unexpected end of binary chunk data at offset ${this.pos} (need ${n} byte(s), ${Math.max(0, this.buf.length - this.pos)} left) — corrupt or truncated file?`);
+    }
+  }
   u8() {
+    this._need(1);
     const v = this.buf[this.pos];
     this.pos += 1;
     return v;
   }
   u16le() {
+    this._need(2);
     const v = this.buf.readUInt16LE(this.pos);
     this.pos += 2;
     return v;
   }
   i16le() {
+    this._need(2);
     const v = this.buf.readInt16LE(this.pos);
     this.pos += 2;
     return v;
   }
   u32le() {
+    this._need(4);
     const v = this.buf.readUInt32LE(this.pos);
     this.pos += 4;
     return v;
   }
   i32le() {
+    this._need(4);
     const v = this.buf.readInt32LE(this.pos);
     this.pos += 4;
     return v;
   }
   f32le() {
+    this._need(4);
     const v = this.buf.readFloatLE(this.pos);
     this.pos += 4;
     return v;
   }
   bytes(n) {
+    this._need(n);
     const b = this.buf.subarray(this.pos, this.pos + n);
     this.pos += n;
     return b;
@@ -219,6 +286,11 @@ function zigzagDecode(u) {
 // De-interleave `width`-byte records stored column-wise (spec: byte
 // interleaving). Returns an array of Buffers, one per record.
 function deinterleave(cur, count, width) {
+  // Every record needs `width` bytes in total (count per column plane);
+  // reject absurd counts from corrupt headers BEFORE allocating by them.
+  if (!Number.isSafeInteger(count) || count < 0 || count * width > cur.remaining) {
+    throw new Error(`corrupt chunk: implausible record count ${count} (only ${Math.max(0, cur.remaining)} byte(s) left)`);
+  }
   const cols = [];
   for (let c = 0; c < width; c++) cols.push(cur.bytes(count));
   const out = [];
@@ -576,7 +648,7 @@ function decompressChunk(buf, chunk) {
 //     instances: Map<referent, Node> }
 export function parsePlaceBinary(buf) {
   const inventory = inventoryBinaryPlace(buf);
-  if (inventory.zstdChunks > 0 && !findZstdBin()) throw new ZstdUnsupportedError(inventory);
+  if (inventory.zstdChunks > 0 && !zstdDecoderAvailable()) throw new ZstdUnsupportedError(inventory);
   const warnings = [];
   const meta = {};
   let sharedStrings = [];
@@ -594,7 +666,7 @@ export function parsePlaceBinary(buf) {
       // callers keep one clear failure type for ZSTD problems.
       throw new ZstdUnsupportedError(
         inventory,
-        `chunk ${chunk.name} at offset ${chunk.offset} failed to decompress with ${findZstdBin()} (corrupt ZSTD data?)`
+        `chunk ${chunk.name} at offset ${chunk.offset} failed to decompress (corrupt ZSTD data?)`
       );
     }
     const cur = new Cursor(Buffer.isBuffer(data) ? data : Buffer.from(data));
@@ -740,7 +812,7 @@ function decodeStringPropChunk(payload) {
 // Returns { buffer, applied:[{referent,prop}], skipped:[…reasons] }.
 export function applyBinaryStringEdits(buf, edits) {
   const inventory = inventoryBinaryPlace(buf);
-  if (inventory.zstdChunks > 0 && !findZstdBin()) throw new ZstdUnsupportedError(inventory);
+  if (inventory.zstdChunks > 0 && !zstdDecoderAvailable()) throw new ZstdUnsupportedError(inventory);
 
   // referent -> {classId, index} via INST chunks
   const where = new Map();

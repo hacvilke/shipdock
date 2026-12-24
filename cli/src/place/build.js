@@ -172,8 +172,8 @@ export async function buildPlaceFile(model, outPath, { projectDir = null, compre
       report.warnings.push(...(working.warnings || []));
     }
     const text = serializePlaceXml(working);
-    fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-    writeFileAtomicSync(outPath, text); // A-03: torn builds can't truncate the live place
+    // Verify BEFORE writing: a failed verification must leave any existing
+    // output file untouched (originals are never clobbered by bad builds).
     const reparsed = parsePlaceXml(text);
     report.format = "xml";
     report.via = "shipdock-xml";
@@ -182,6 +182,8 @@ export async function buildPlaceFile(model, outPath, { projectDir = null, compre
       report.errors.push(...problems);
       return { ok: false, report };
     }
+    fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+    writeFileAtomicSync(outPath, text); // A-03: torn builds can't truncate the live place
     for (const w of opaqueLossWarnings(model)) report.warnings.push(w);
     return { ok: true, report };
   }
@@ -194,8 +196,6 @@ export async function buildPlaceFile(model, outPath, { projectDir = null, compre
         report.errors.push(`binary edit applied nothing (${res.skipped.join("; ") || "no matching String props"})`);
         return { ok: false, report };
       }
-      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-      writeFileAtomicSync(outPath, res.buffer);
       const reparsed = parsePlaceBinary(res.buffer);
       report.format = "binary";
       report.via = "shipdock-binary-surgery";
@@ -208,6 +208,8 @@ export async function buildPlaceFile(model, outPath, { projectDir = null, compre
         report.errors.push(...real);
         return { ok: false, report };
       }
+      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+      writeFileAtomicSync(outPath, res.buffer);
       return { ok: true, report };
     }
     // (b) rojo project build
@@ -224,8 +226,6 @@ export async function buildPlaceFile(model, outPath, { projectDir = null, compre
     // (c) native serializer (Phase 3A)
     try {
       const buf = serializePlaceBinary(model, { compression, sharedStrings });
-      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-      writeFileAtomicSync(outPath, buf);
       const reparsed = parsePlaceBinary(buf);
       report.format = "binary";
       report.via = `shipdock-binary-${compression}`;
@@ -234,6 +234,8 @@ export async function buildPlaceFile(model, outPath, { projectDir = null, compre
         report.errors.push(...problems.map((pr) => `native binary write verification: ${pr}`));
         return { ok: false, report };
       }
+      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+      writeFileAtomicSync(outPath, buf);
       for (const w of opaqueLossWarnings(model)) report.warnings.push(w);
       return { ok: true, report };
     } catch (e) {

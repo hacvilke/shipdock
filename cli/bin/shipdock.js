@@ -904,8 +904,9 @@ async function main() {
       mark(Boolean(luau), `luau-analyze: ${luau || "not found"}`, luau ? "" : "optional; used by `shipdock analyze` / luau_analyze tool");
       mark(hasShipdockConfig(cfg), "ShipDock Cloud platform: " + (hasShipdockConfig(cfg) ? "configured" : "not configured"), hasShipdockConfig(cfg) ? "" : "set SHIPDOCK_URL + SHIPDOCK_MACHINE_TOKEN for cloud builds");
       mark(hasPub(cfg), "Roblox Open Cloud publish: " + (hasPub(cfg) ? "configured" : "not configured"), hasPub(cfg) ? "" : "set ROBLOX_OPEN_CLOUD_API_KEY or `shipdock credentials set roblox openCloudApiKey` (+ ROBLOX_UNIVERSE_ID / ROBLOX_PLACE_ID)");
-      const { findZstdBin } = await import("../src/place/binary.js");
-      console.log(dim(`\nlocal place engine: .rbxlx/.rbxmx full · .rbxl/.rbxm LZ4 read/write (native serializer) + ZSTD binary → ${findZstdBin() ? `decoded via ${findZstdBin()} CLI` : "inventory + guidance (install zstd CLI to decode)"}`));
+      const { binaryCapabilities } = await import("../src/place/binary.js");
+      const bc = binaryCapabilities();
+      console.log(dim(`\nlocal place engine: .rbxlx/.rbxmx full · .rbxl/.rbxm LZ4 read/write (native serializer) + ZSTD binary → ${bc.zstd.decode ? `decoded (${bc.zstd.builtin ? "Node ≥22.15 built-in" : `${bc.zstd.cli} CLI`})` : "inventory + guidance (install the zstd CLI or use Node ≥22.15 to decode)"}`));
       return;
     }
 

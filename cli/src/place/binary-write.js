@@ -37,7 +37,7 @@
 // for the prop literally named BrickColor (0x0b) — see resolveTypeId.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { TYPE_NAMES, findZstdBin } from "./binary.js";
+import { TYPE_NAMES, zstdCompress, zstdCompressAvailable } from "./binary.js";
 import { walkAll } from "./model.js";
 import { rotationIdForMatrix, matricesEqual, matrixForRotationId } from "./cframe.js";
 
@@ -133,14 +133,6 @@ export function lz4BlockCompress(src) {
   // literals-only sequence simply runs to the end of input (rbx-binary and
   // our decoder both treat a trailing 0x00 as a phantom match offset).
   return Buffer.concat(parts);
-}
-
-function zstdCompress(payload) {
-  const bin = findZstdBin();
-  if (!bin) return null;
-  const r = spawnSync(bin, ["-q", "-c"], { input: payload, maxBuffer: 256 * 1024 * 1024 });
-  if (r.status !== 0 || !r.stdout) return null;
-  return r.stdout;
 }
 
 // ------------------------------------------------------------ small helpers --
@@ -889,9 +881,9 @@ export function serializePlaceBinary(model, { compression = "lz4", sharedStrings
   if (!["string", "shared"].includes(sharedStrings)) {
     throw new Error(`sharedStrings must be "string" | "shared", got "${sharedStrings}"`);
   }
-  if (compression === "zstd" && !findZstdBin()) {
+  if (compression === "zstd" && !zstdCompressAvailable()) {
     throw new Error(
-      "zstd compression requested but no zstd CLI found — install zstd (https://github.com/facebook/zstd) or set SHIPDOCK_ZSTD_BIN, or rebuild with compression lz4/none"
+      "zstd compression requested but no zstd encoder is available — install the zstd CLI (https://github.com/facebook/zstd), set SHIPDOCK_ZSTD_BIN, or use Node \u226522.15 (built-in ZSTD), or rebuild with compression lz4/none"
     );
   }
   const roots = model.roots || [];

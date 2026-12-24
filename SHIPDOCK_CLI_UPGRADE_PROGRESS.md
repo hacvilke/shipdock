@@ -247,4 +247,62 @@ Known limitations (Stage 4):
 - Waits are capped (60s per wait, ≤3 attempts ≈ ≤3 min worst case) so a
   turn can never hang indefinitely on rate limits.
 
-## Stage 5 — Binary parsing reliability (next)
+## Stage 5 — Binary parsing reliability (done)
+
+Audit result: the format layer was already file-safe in most respects
+(LZ4 decoder bounds-checked, atomic writes, verify-by-reparse, honest
+ZSTD inventory errors). Gaps fixed:
+
+Files changed:
+
+- **`cli/src/place/binary.js`** —
+  - **Built-in ZSTD**: Node ≥22.15's `zlib.zstdDecompressSync` /
+    `zstdCompressSync` are now feature-detected and preferred, falling
+    back to the external `zstd` CLI, then to the honest
+    inventory+guidance error. (Sandbox Node is v20, so the built-in path
+    is code-reviewed + feature-gated but not executable here; the CLI
+    path is fully tested.) New exports: `findZstdBuiltin()`,
+    `zstdDecoderAvailable()`, `zstdCompressAvailable()`, `zstdCompress()`,
+    `binaryCapabilities()` (node version, xml/lz4/uncompressed always true,
+    zstd {builtin, cli, decode, encode} — exactly what this install can do).
+  - **Cursor hardening**: all readers bounds-check via `_need()` and throw
+    actionable Errors ("unexpected end of binary chunk data at offset N
+    (need M byte(s), K left) — corrupt or truncated file?") instead of
+    silent `undefined` reads / clamped slices / raw RangeErrors.
+    `deinterleave()` rejects implausible record counts before allocating
+    by them (corrupt-header OOM guard).
+- **`cli/src/place/binary-write.js`** — write-side ZSTD now uses the shared
+  `binary.js` encoder (built-in → CLI); the duplicated local implementation
+  was deleted. Encoder-missing errors mention Node ≥22.15.
+- **`cli/src/place/build.js`** — **verify-before-write** on all three paths
+  (XML, binary surgery, native serializer): the serialized bytes are
+  re-parsed and verified in memory first; `writeFileAtomicSync` only runs
+  after verification passes, so a failed build can never replace a good
+  existing file (previously the write preceded verification).
+- **`cli/bin/shipdock.js`** — `doctor`'s place-engine line now reports the
+  actual ZSTD route (Node built-in vs CLI path vs inventory-only).
+- **`cli/test/binary_reliability.test.js` (new, 8 tests)** — capability
+  truthfulness + zstd round-trip; fresh-process no-decoder test
+  (`SHIPDOCK_ZSTD_BIN`→missing) proving the honest
+  `ZSTD_UNSUPPORTED` error with inventory; truncated/corrupt-length/
+  bad-signature/empty/truncated-XML inputs all fail with clean Errors;
+  24-flip deterministic corruption fuzz-lite (parse-or-clean-throw, no
+  hangs); failed zstd build leaves the sentinel original byte-identical;
+  lz4/none/XML builds verify and round-trip.
+
+Tests run: `node --test test/binary_reliability.test.js` → **8/8 pass**;
+existing `place.test.js` (42) unaffected. Full suite →
+**422 pass / 0 fail / 1 skipped (423)** (Stage 4: 414/0/1; +8 new).
+
+Known limitations (Stage 5, documented honestly):
+
+- On Node <22.15 without the `zstd` CLI, ZSTD files still cannot be
+  decoded (zero-dep pure-JS ZSTD remains out of scope); Stage 3's partial
+  report covers this case end-to-end. The user's Windows failure mode is
+  addressed by: built-in on modern Node, clearer doctor output, and the
+  partial report instead of a dead-end error.
+- The built-in ZSTD path cannot be exercised on this sandbox's Node 20;
+  it is feature-detected and falls back safely. First run on Node ≥22.15
+  should sanity-check `shipdock doctor`'s engine line.
+
+## Stage 6 — Output consistency (next)
