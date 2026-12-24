@@ -4,7 +4,15 @@
 //
 // Free tier: gemini-2.5-flash & Flash-Lite at ~1,500 req/day, no card needed.
 import { createSSE } from "../util.js";
-import { ProviderError } from "./anthropic.js";
+import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError } from "./errors.js";
+
+export const CAPABILITIES = {
+  streaming: true,
+  toolCalling: true,
+  modelDiscovery: true,
+  usageReporting: "provider",
+  visionInput: true,
+};
 
 let callCounter = 0;
 
@@ -16,7 +24,15 @@ let callCounter = 0;
  */
 export async function chatStream(cfg, params, events = {}) {
   const key = cfg.geminiKey;
-  if (!key) throw new ProviderError("No Gemini API key. Run `roforge login --provider gemini` or set GEMINI_API_KEY (free at aistudio.google.com).");
+  if (!key) {
+    throw missingKeyError({ label: "Gemini", providerId: "gemini", model: params.model, envVar: "GEMINI_API_KEY", loginProvider: "gemini" });
+  }
+  if (!params.model) {
+    throw new ProviderError(
+      "No model configured for Gemini. Set one with /model gemini:<model-id> (discover live ids: shipdock providers --models gemini).",
+      { kind: ERROR_KINDS.CONFIG, retryable: false, providerId: "gemini", model: params.model }
+    );
+  }
   const base = (cfg.geminiBaseUrl || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
   const body = {
     contents: renderHistory(params.messages),
@@ -27,7 +43,7 @@ export async function chatStream(cfg, params, events = {}) {
 
   let res;
   try {
-    res = await fetch(`${base}/v1beta/models/${params.model}:streamGenerateContent?alt=sse`, {
+    res = await (params.fetchImpl || cfg.fetchImpl || fetch)(`${base}/v1beta/models/${params.model}:streamGenerateContent?alt=sse`, {
       method: "POST",
       headers: {
         "x-goog-api-key": key,
@@ -37,12 +53,27 @@ export async function chatStream(cfg, params, events = {}) {
       signal: params.signal,
     });
   } catch (e) {
-    throw new ProviderError(`network error calling Gemini: ${e.cause?.code || e.message}`);
+    if (params.signal?.aborted) {
+      throw new ProviderError("aborted", { kind: ERROR_KINDS.ABORTED, providerId: 'gemini', model: params.model });
+    }
+    throw new ProviderError(`network error calling Gemini: ${"${e.cause?.code || e.message}"}`, {
+      kind: ERROR_KINDS.NETWORK,
+      retryable: true,
+      providerId: 'gemini',
+      model: params.model,
+    });
   }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new ProviderError(`Gemini HTTP ${res.status}: ${text.slice(0, 400)}`);
+    throw classifyHttpError({
+      label: "Gemini",
+      providerId: "gemini",
+      model: params.model,
+      status: res.status,
+      bodyText: text,
+      retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
+    });
   }
 
   let text = "";
@@ -91,6 +122,45 @@ export async function chatStream(cfg, params, events = {}) {
   sse.end();
 
   return { text, toolCalls, stopReason, usage };
+}
+
+// GET /v1beta/models → [{ id, label }] for models that can generate
+// content (embedding-only models are filtered out). Ids drop the
+// "models/" prefix the API returns.
+export async function listModels(cfg, { fetchImpl = fetch } = {}) {
+  const key = cfg.geminiKey || "";
+  if (!key) {
+    throw missingKeyError({ label: "Gemini", providerId: "gemini", model: null, envVar: "GEMINI_API_KEY", loginProvider: "gemini" });
+  }
+  const base = String(cfg.geminiBaseUrl || "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
+  const doFetch = fetchImpl || cfg.fetchImpl || fetch;
+  let res;
+  try {
+    res = await doFetch(`${base}/v1beta/models`, {
+      headers: { "x-goog-api-key": key, accept: "application/json" },
+    });
+  } catch (e) {
+    throw new ProviderError(`network error listing Gemini models: ${e.cause?.code || e.message}`, {
+      kind: ERROR_KINDS.NETWORK,
+      retryable: true,
+      providerId: "gemini",
+    });
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw classifyHttpError({ label: "Gemini", providerId: "gemini", model: null, status: res.status, bodyText: text });
+  }
+  const data = await res.json().catch(() => null);
+  const entries = data && Array.isArray(data.models) ? data.models : [];
+  return entries
+    .filter((entry) => entry && typeof entry.name === "string" && entry.name)
+    .filter((entry) => !Array.isArray(entry.supportedGenerationMethods) || entry.supportedGenerationMethods.includes("generateContent"))
+    .map((entry) => {
+      const id = entry.name.replace(/^models\//, "");
+      const model = { id, label: entry.displayName || id };
+      if (typeof entry.inputTokenLimit === "number" && entry.inputTokenLimit > 0) model.contextLength = entry.inputTokenLimit;
+      return model;
+    });
 }
 
 // Internal history → Gemini `contents` (role "user"/"model", parts arrays).

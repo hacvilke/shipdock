@@ -4,6 +4,7 @@
 // creates the account). This is fine for a personal/team self-host. For a
 // public hosted service, swap `login` for Roblox OAuth — see docs/SECURITY.md.
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
@@ -11,24 +12,57 @@ import { HttpError } from "./util.js";
 
 const USERS_FILE = path.join(config.dataDir, "users.json");
 
-function loadUsers() {
+// Corrupt-store handling (Phase 5 A-03): a torn/corrupt users.json must
+// FAIL CLOSED. Previously any load error returned {}, so the next login
+// silently re-created accounts (including under an attacker-chosen
+// password for an existing username). Now the corrupt bytes are
+// quarantined for operator recovery and auth fails with a 500 until the
+// store is restored. A merely *missing* file is still a fresh store.
+function quarantineUsersFile() {
   try {
-    return JSON.parse(fs.readFileSync(USERS_FILE, "utf8"));
+    fs.renameSync(USERS_FILE, `${USERS_FILE}.corrupt-${Date.now()}`);
   } catch {
-    return {};
+    /* best effort */
   }
+}
+function loadUsers() {
+  if (!fs.existsSync(USERS_FILE)) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(USERS_FILE, "utf8"));
+  } catch {
+    quarantineUsersFile();
+    throw new HttpError("user store is corrupt — quarantined for operator recovery; restore it and restart", 500, "STORE_CORRUPT");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    quarantineUsersFile();
+    throw new HttpError("user store is corrupt — quarantined for operator recovery; restore it and restart", 500, "STORE_CORRUPT");
+  }
+  return parsed;
 }
 function saveUsers(users) {
   fs.mkdirSync(config.dataDir, { recursive: true });
-  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+  // Atomic tmp+rename (A-03): a crash mid-save leaves the previous store intact.
+  const tmp = `${USERS_FILE}.shipdock-tmp-${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(users, null, 2));
+    fs.renameSync(tmp, USERS_FILE);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+    throw e;
+  }
 }
 
-function hashPassword(password, salt = crypto.randomBytes(16)) {
-  const hash = crypto.scryptSync(String(password), salt, 64);
+const scryptAsync = promisify(crypto.scrypt);
+// A-06: async scrypt — the sync variant blocked the event loop ~50ms per
+// login attempt, stalling every other request behind an attacker-paced
+// password guess.
+async function hashPassword(password, salt = crypto.randomBytes(16)) {
+  const hash = await scryptAsync(String(password), salt, 64);
   return { salt: salt.toString("hex"), hash: hash.toString("hex") };
 }
-function verifyPassword(password, rec) {
-  const computed = crypto.scryptSync(String(password), Buffer.from(rec.salt, "hex"), 64);
+async function verifyPassword(password, rec) {
+  const computed = await scryptAsync(String(password), Buffer.from(rec.salt, "hex"), 64);
   const stored = Buffer.from(rec.hash, "hex");
   return computed.length === stored.length && crypto.timingSafeEqual(computed, stored);
 }
@@ -87,7 +121,7 @@ export function requireUser(req) {
   return user;
 }
 
-export function login(username, password) {
+export async function login(username, password) {
   username = String(username || "").trim();
   if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) {
     throw new HttpError("Username must be 2-32 chars: letters, digits, _ . -", 400, "BAD_USERNAME");
@@ -97,11 +131,11 @@ export function login(username, password) {
   }
   const users = loadUsers();
   if (users[username]) {
-    if (!verifyPassword(password, users[username])) {
+    if (!(await verifyPassword(password, users[username]))) {
       throw new HttpError("Invalid username or password", 401, "BAD_CREDENTIALS");
     }
   } else {
-    const h = hashPassword(password);
+    const h = await hashPassword(password);
     users[username] = { salt: h.salt, hash: h.hash, createdAt: new Date().toISOString() };
     saveUsers(users);
   }

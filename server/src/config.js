@@ -25,7 +25,9 @@ if (!hmacSecret) {
 
 export const config = {
   port: int("PORT", 8787),
-  host: str("HOST", "0.0.0.0"),
+  // A-06: loopback by default — the server was reachable on every
+  // interface out of the box. Set HOST=0.0.0.0 explicitly to expose it.
+  host: str("HOST", "127.0.0.1"),
   version: "0.1.0",
 
   // auth
@@ -35,6 +37,7 @@ export const config = {
   passwordMinLen: 8,
 
   // rate limits (per user, per minute)
+  rateLoginPerMin: int("ROFORGE_RATE_LOGIN_PER_MIN", 10),
   rateToolPerMin: int("ROFORGE_RATE_TOOL_PER_MIN", 60),
   rateRequestPerMin: int("ROFORGE_RATE_REQUEST_PER_MIN", 300),
 

@@ -1,13 +1,37 @@
-# RoForge
+# ShipDock (formerly RoForge)
 
 [![CI](https://github.com/hacvilke/roforge/actions/workflows/ci.yml/badge.svg)](https://github.com/hacvilke/roforge/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/roforge-cli)](https://www.npmjs.com/package/roforge-cli)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![RoForge Pro](https://img.shields.io/badge/RoForge%20Pro-999%20R%24-9b59b6)](docs/MONETIZATION.md)
 
-**A local Claude-Code-style AI agent for Roblox Studio.** Runs on your machine,
-talks to Roblox Studio, uses **your own API key** (BYOK), and has **zero backend**
-in the core — free of subscriptions, free of credit meters, free of middlemen.
+**ShipDock is a local AI development environment for complete Roblox games.**
+Load a game, describe the work — *"redesign the inventory system, add trading,
+fix the shop bugs, update the UI, test everything, prepare publishing"* — and
+ShipDock inspects the whole project, plans, edits, builds, verifies against a
+baseline, and only then calls it done. It evolved from RoForge (same local
+engine; `roforge` still works as an alias everywhere) by adding the missing
+core: **native local parsing/editing/building of `.rbxl`/`.rbxlx`/`.rbxm`/
+`.rbxmx` place files — no Studio required**. Studio (via the Bridge plugin or
+its built-in MCP) is used for what genuinely needs it: viewport vision,
+runtime checks, live scene inspection.
+
+Runs on your machine, uses **your own API key** (BYOK), **zero backend** in
+the core — free of subscriptions, free of credit meters, free of middlemen.
+Python-style audit of what was kept/improved/replaced/built:
+[`docs/SHIPDOCK_AUDIT.md`](docs/SHIPDOCK_AUDIT.md) ·
+architecture & limits: [`docs/SHIPDOCK.md`](docs/SHIPDOCK.md).
+
+Quick start for the new place engine:
+
+```bash
+shipdock inspect game.rbxlx              # index: scripts, require graph, remotes, warnings
+shipdock extract game.rbxlx work/        # unpack to editable .lua files
+# …edit work/…, or just ask the agent…
+shipdock build work --base game.rbxlx -o game.rbxlx   # pack + validate + re-parse verify
+shipdock publish game.rbxlx              # Roblox Open Cloud (vault/env key; LIVE needs confirmation or --yes)
+shipdock doctor                          # environment status
+```
 
 ```
 ┌─────────────────────────── your machine ───────────────────────────┐
@@ -33,6 +57,17 @@ traffic, project files, web search — stays on your machine.
 
 ## What it does
 
+- **Understands and edits place FILES without Studio (new in ShipDock)**:
+  native `.rbxlx`/`.rbxmx` parse/serialize (lossless for untouched
+  properties), `.rbxl`/`.rbxm` LZ4 decoding + script-source surgery,
+  `place_inspect` project index (require graph, remotes, DataStores,
+  warnings), extract→edit→pack workdirs, verified builds (`shipdock build`
+  re-parses its own output), and Open Cloud publishing. ZSTD-binary places
+  (Studio's current default) are inventoried with conversion guidance —
+  never fake-decoded.
+- **Structured multi-step tasks (new)**: `task_create` baselines your
+  scripts; `task_verify` mechanically diffs against that baseline +
+  validates before anything is called done. Generated code ≠ verified work.
 - **Edits your Rojo project like Claude Code edits a repo**: `project_tree`,
   `project_read`, `project_write`, `project_edit`, `project_search`,
   `project_run` (rojo builds, tests), `luau_analyze` — with approval gates on
@@ -106,7 +141,8 @@ Connecting Studio (pick one):
 
 Commands: `roforge` (TUI) · `chat -m "…"` · `studio` · `tools` ·
 `install-plugin` · `pro` (license status) · `login --provider <p>` ·
-`providers` · `analyze <file…>` · `config [set k v]` · `version`.
+`credentials <…>` · `providers` · `doctor` · `analyze <file…>` ·
+`config [set k v]` · `version`.
 Full usage: `docs/CLI.md`.
 
 ## Repository layout
@@ -114,13 +150,13 @@ Full usage: `docs/CLI.md`.
 ```
 cli/           MIT — the local agent (Node, zero deps)
   bin/roforge.js          CLI entry (TUI / chat / studio / pro / install-plugin / tools / login / analyze)
-  src/providers/          anthropic · openai · gemini · groq · openrouter (SSE) adapters
+  src/providers/          7 providers (anthropic · openai · gemini · groq · openrouter · local · compatible) + routing/fallbacks
   src/mcp.js              MCP Streamable-HTTP client (talks to Studio's server)
   src/bridge/             local loopback bridge server (polling protocol)
   src/tools/              web, roblox, project, studio tool factories
   src/agent.js            the agent loop
   src/tui/                terminal UI (ANSI, zero deps)
-  test/                   94 tests incl. full agent loop + provider routing + vision on both tiers
+  test/                   full CLI suite incl. agent loop, provider routing, place engine, context/memory, tool execution, credential vault, publishing (mocked)
   dist/                   prebuilt .rbxm plugins (bundled into the npm package)
   demo/e2e-demo.mjs       offline end-to-end demo
 studio-bridge/ MIT — thin Studio plugin (Luau) that polls the bridge
@@ -172,13 +208,14 @@ Licensing boundary: [LICENSE-PRO.md](LICENSE-PRO.md) · monetization: [docs/MONE
 
 ## Status
 
-MVP complete and tested: 94/94 CLI tests (incl. full agent loops against mock
-providers **and the vision image contract**), 21/21 backend tests, 35/35 Pro
+MVP complete and tested: full CLI test suite (incl. agent loops against mock
+providers, **the vision image contract**, place engine, context/memory, tool
+execution, credential vault, and publishing with mocked HTTP), 21/21 backend tests, 35/35 Pro
 entitlement checks,
 pixel-validated PNG encoder with a from-scratch **RFC 1951 DEFLATE**
 compressor (1024×576 viewport → 103KB, 23× smaller than stored blocks),
-5 model providers with **free-tier auto-routing** (Gemini / Groq / OpenRouter
-/ Anthropic / OpenAI — `roforge providers`), Luau analyzer-clean plugins,
+7 model providers with **free-tier auto-routing** (Gemini / Groq / OpenRouter
+/ Anthropic / OpenAI, plus explicit-only local + compatible — `roforge providers`), Luau analyzer-clean plugins,
 Rojo-built `.rbxm` artifacts, offline e2e demo, GitHub Actions CI.
 Latest: viewport vision on **both** tiers (bridge `forge_viewport` and
 Studio's MCP screenshots — the model actually sees Studio), `ChangeHistoryService`

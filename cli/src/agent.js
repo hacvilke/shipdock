@@ -1,6 +1,8 @@
 // The agent loop: chat ↔ model provider ↔ tools, until a final answer.
 // Runs locally — streaming, with an iteration safety cap.
-import { ProviderError } from "./providers/anthropic.js";
+import { ProviderError } from "./providers/errors.js";
+import { executeToolCalls, toolPolicyFor } from "./toolrun.js";
+import { compressHistory, truncateToolResult } from "./context.js";
 
 // Keep prompts economical: every agent iteration resends conversation history.
 // Tool output and old turns therefore multiply input-token usage.
@@ -9,36 +11,37 @@ const MAX_HISTORY_TURNS = 6;
 const MAX_HISTORY_CHARS = 48000;
 
 function truncate(s, n = MAX_TOOL_RESULT_CHARS) {
-  s = String(s ?? "");
-  return s.length > n ? s.slice(0, n) + `\n... [truncated ${s.length - n} chars]` : s;
+  // Error-aware (context.js): preserves ERROR lines from the omitted tail.
+  return truncateToolResult(s, n);
 }
 
-function compactHistory(history) {
-  // A conversation turn starts with a user message and includes all assistant
-  // tool calls/results up to the next user message. Drop whole old turns so
-  // tool-call/result pairs are never orphaned in the provider transcript.
-  const starts = [];
-  for (let i = 0; i < history.length; i++) {
-    if (history[i].role === "user") starts.push(i);
-  }
-  if (starts.length > MAX_HISTORY_TURNS) {
-    history.splice(0, starts[starts.length - MAX_HISTORY_TURNS]);
-  }
+// Known context window for compaction: explicit config wins, then a
+// provider-reported window cached from model discovery. 0 = unknown
+// (legacy turn/char-based compaction applies — see context.compressHistory).
+function contextWindowFor(cfg) {
+  if (!cfg) return 0;
+  if (cfg.contextWindowTokens > 0) return cfg.contextWindowTokens;
+  const byModel = cfg.modelContextLengths || {};
+  return (cfg._activeModel && byModel[cfg._activeModel]) || 0;
+}
 
-  // Bound serialized text history as well as turn count. Images are omitted
-  // here because base64 size is not a useful proxy for their model token cost.
-  const textSize = () => history.reduce((n, item) => {
-    const { image, ...textItem } = item;
-    return n + JSON.stringify(textItem).length;
-  }, 0);
-  while (history.length > 1 && textSize() > MAX_HISTORY_CHARS) {
-    const nextUser = history.findIndex((item, i) => i > 0 && item.role === "user");
-    if (nextUser < 0) break; // Keep the active user turn intact.
-    history.splice(0, nextUser);
-  }
-  if (history.length && history[0].role !== "user") {
-    history.unshift({ role: "user", text: "(Earlier conversation was trimmed to reduce prompt size.)" });
-  }
+function compactHistory(history, cfg) {
+  // Drops whole old turns (never splits tool-call/result pairs, never
+  // touches the active turn) and leaves an evidence digest behind.
+  return compressHistory(history, { windowTokens: contextWindowFor(cfg) });
+}
+
+// Provider usage objects name cached tokens differently per adapter
+// (Anthropic cache_read_input_tokens, OpenAI prompt_tokens_details, ...).
+function cachedTokensFromUsage(usage) {
+  if (!usage) return 0;
+  return (
+    usage.cached_tokens ||
+    usage.cache_read_input_tokens ||
+    usage.prompt_tokens_details?.cached_tokens ||
+    usage.cachedTokens ||
+    0
+  );
 }
 
 /**
@@ -55,9 +58,12 @@ function compactHistory(history) {
 export async function runAgent(cfg, provider, history, system, tools, io) {
   const toolByName = new Map(tools.map((t) => [t.name, t]));
   const maxIterations = cfg.maxIterations || 12;
-  let totalUsage = { input_tokens: 0, output_tokens: 0 };
+  let totalUsage = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 };
   let finalText = "";
   const sentImages = new WeakSet();
+  // Verification-driven iteration guard: remember exact calls that errored
+  // so a repeat gets an explicit "adapt, don't repeat" note in its result.
+  const failedCalls = new Map();
 
   for (let iter = 1; iter <= maxIterations; iter++) {
     if (io.shouldAbort && io.shouldAbort()) {
@@ -65,7 +71,10 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
       return { ok: false, aborted: true, text: finalText, usage: totalUsage, iterations: iter - 1 };
     }
     io.onIter && io.onIter(iter, maxIterations);
-    compactHistory(history);
+    const compaction = compactHistory(history, cfg);
+    if (compaction.droppedTurns > 0 && io.onNotice) {
+      io.onNotice(`context compacted: preserved a digest of ${compaction.droppedTurns} earlier turn(s) to fit the context budget`);
+    }
 
     // Preserve images in session history/transcripts, but only include each
     // image in one provider request so multi-step tool loops do not rebill it.
@@ -107,6 +116,7 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
     if (result.usage) {
       totalUsage.input_tokens += result.usage.input_tokens || 0;
       totalUsage.output_tokens += result.usage.output_tokens || 0;
+      totalUsage.cached_tokens += cachedTokensFromUsage(result.usage);
       io.onUsage && io.onUsage(totalUsage);
     }
 
@@ -118,7 +128,7 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
     }
     if (!calls.length) {
       history.push({ role: "assistant", text: text || "(no output)" });
-      compactHistory(history);
+      compactHistory(history, cfg);
       io.onAssistantDone && io.onAssistantDone(text);
       io.onDone && io.onDone();
       return { ok: true, text: finalText, usage: totalUsage, iterations: iter };
@@ -131,43 +141,50 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
       calls: calls.map((c) => ({ id: c.id, name: c.name, args: c.input })),
     });
 
-    for (const call of calls) {
-      if (io.shouldAbort && io.shouldAbort()) {
+    // Execute this turn's calls under the tool-run policy (validation,
+    // risk/approval, timeouts, limits, safe parallelism — see toolrun.js).
+    // Conversation-shaped post-processing (repeat guard, truncation,
+    // history) stays here exactly as before.
+    const toolResults = await executeToolCalls(calls, {
+      toolsByName: toolByName,
+      baseCtx: { cfg, history, iter },
+      signal: io.abortSignal,
+      shouldAbort: io.shouldAbort,
+      approve: io.approve,
+      onToolStart: io.onToolStart,
+      policy: toolPolicyFor(cfg),
+    });
+
+    for (const r of toolResults) {
+      const { call, tool } = r;
+      if (r.status === "aborted") {
         io.onAborted && io.onAborted();
         return { ok: false, aborted: true, text: finalText, usage: totalUsage, iterations: iter };
       }
-      const tool = toolByName.get(call.name);
-      let resultStr;
-      let image; // {base64, mediaType} — set when a tool returns an image
-      if (!tool) {
-        resultStr = `ERROR: unknown tool '${call.name}'. Do not call it again.`;
-      } else {
-        io.onToolStart && io.onToolStart(tool, call.input || {});
-        if (tool.requiresApproval) {
-          const ok = (await (io.approve && io.approve(tool.name, call.input || {}))) || false;
-          if (!ok) {
-            resultStr = "ERROR: user declined to run this tool. Choose a different approach or ask the user what they want.";
-            io.onToolEnd && io.onToolEnd(tool, call.input || {}, resultStr);
-            history.push({ role: "tool", id: call.id, name: call.name, result: resultStr });
-            continue;
-          }
+      let resultStr = r.resultStr;
+      const image = r.image; // {base64, mediaType} — set when a tool returns an image
+      if (r.status === "declined") {
+        io.onToolEnd && io.onToolEnd(tool, call.input || {}, resultStr);
+        history.push({ role: "tool", id: call.id, name: call.name, result: resultStr });
+        continue;
+      }
+      const callKey = `${call.name}\n${JSON.stringify(call.input || {})}`;
+      const priorFailures = failedCalls.get(callKey) || 0;
+      if (resultStr.startsWith("ERROR")) {
+        failedCalls.set(callKey, priorFailures + 1);
+        if (priorFailures >= 1) {
+          resultStr +=
+            `\n[ShipDock: this EXACT call has now failed ${priorFailures + 1} times in this session. ` +
+            `Do not repeat it unchanged — change your approach (inspect the current state first, fix the cause, or try a different tool/arguments), then verify.]`;
         }
-        try {
-          const raw = await tool.execute(call.input || {}, { cfg, history, iter });
-          if (raw && typeof raw === "object") {
-            resultStr = String(raw.text ?? "");
-            if (raw.image && typeof raw.image.base64 === "string") image = raw.image;
-          } else {
-            resultStr = String(raw ?? "");
-          }
-        } catch (e) {
-          resultStr = `ERROR: ${e.message || e}`;
-        }
+      } else if (priorFailures > 0) {
+        resultStr += "\n[ShipDock: this exact call failed before but succeeded now — note what changed.]";
+        failedCalls.delete(callKey);
       }
       resultStr = truncate(resultStr);
       io.onToolEnd && io.onToolEnd(tool, call.input || {}, resultStr);
       history.push({ role: "tool", id: call.id, name: call.name, result: resultStr, ...(image ? { image } : {}) });
-      compactHistory(history);
+      compactHistory(history, cfg);
     }
   }
 

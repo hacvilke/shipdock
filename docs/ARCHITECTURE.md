@@ -94,3 +94,20 @@ SSRF-guarded (DNS pre-check + per-redirect re-check; private ranges blocked).
 - Bridge round-trip latency ≈ 1s poll cadence (MCP has no such latency).
 - Single-user local config; teams/SSO are the hosted-service story.
 - Pricing table is approximate/editable; per-provider exact rates vary.
+
+## ShipDock addendum (0.4.0)
+
+ShipDock is RoForge evolved (same local engine; `roforge` alias retained).
+See `docs/SHIPDOCK_AUDIT.md` (KEEP/IMPROVE/REPLACE/BUILD/REMOVE) and
+`docs/SHIPDOCK.md` (formats, limits, workflow). New core in `cli/src/place/`:
+
+- `xml.js` — `.rbxlx`/`.rbxmx` model with verbatim property preservation
+- `binary.js` — `.rbxl`/`.rbxm` LZ4 decode + string-PROP surgery (ZSTD → inventory + guidance)
+- `index.js` — script/require/remote/DataStore index + warnings
+- `extract.js` — place ⇄ editable workdir; pack preserves untouched content
+- `build.js` — validate → serialize → re-parse verify (+ rojo binary builds)
+- `publish.js` — Roblox Open Cloud place versions
+
+Agent adds `place_*` / `task_*` / `publish_place` tools; tasks verify
+mechanically against a creation baseline (`.shipdock/tasks.json`). The
+bridge plugin gains `forge_output` (LogService buffer) — 31 `forge_*` tools.

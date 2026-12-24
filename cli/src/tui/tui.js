@@ -201,6 +201,9 @@ export class TUI {
             bold("/help") + "  this help",
             bold("/tools") + "  list available tools",
             bold("/studio") + "  studio connection status (MCP / bridge)",
+            bold("/place <file>") + "  index a place file (.rbxlx/.rbxl/…) — scripts, requires, remotes",
+            bold("/doctor") + "  environment status (provider, Studio, rojo, publishing)",
+            bold("/tasks") + "  list ShipDock tasks (.shipdock/tasks.json)",
             bold("/clear") + "  clear the conversation",
             bold("/model <name>") + "  switch model this session (supports provider:model, e.g. gemini:gemini-2.5-flash)",
             bold("/yolo") + "  approve all tool runs this session (careful!)",
@@ -221,6 +224,21 @@ export class TUI {
       case "/studio":
         this.out.write(this._studioStatusText() + "\n");
         break;
+      case "/place": {
+        if (!arg) {
+          this.out.write(dim("usage: /place <file.rbxlx|file.rbxl|…> — indexes the place file (no Studio needed)\n"));
+          break;
+        }
+        this._place(arg).catch((e) => this.out.write(red(`place: ${e.message}\n`)));
+        break;
+      }
+      case "/doctor":
+        this.out.write(this._doctorText() + "\n");
+        break;
+      case "/tasks": {
+        this._tasks().catch((e) => this.out.write(red(`tasks: ${e.message}\n`)));
+        break;
+      }
       case "/clear":
         this.session.clear();
         this.out.write(dim("conversation cleared") + "\n");
@@ -296,6 +314,44 @@ export class TUI {
     }
   }
 
+  async _place(file) {
+    const { parsePlaceFile, ZstdUnsupportedError } = await import("../place/build.js");
+    const { buildPlaceIndex, renderIndexText } = await import("../place/index.js");
+    const pathMod = await import("node:path");
+    const abs = pathMod.default.resolve(file);
+    try {
+      const model = parsePlaceFile(abs);
+      const index = buildPlaceIndex(model, { sourceLabel: file });
+      this.out.write(renderIndexText(index) + "\n");
+    } catch (e) {
+      if (e instanceof ZstdUnsupportedError || e.code === "ZSTD_UNSUPPORTED") {
+        this.out.write(red(`cannot decode yet: ${e.message}\n`));
+        if (e.inventory) {
+          this.out.write(dim(`  chunks: ${e.inventory.chunks.map((c) => `${c.name}(${c.compression})`).join(" ")}\n`));
+        }
+        return;
+      }
+      throw e;
+    }
+  }
+
+  _doctorText() {
+    const s = this.session;
+    const lines = [bold("ShipDock doctor")];
+    lines.push(`${s.providerName ? green("●") : yellow("○")} provider: ${s.providerName} (${s.model})`);
+    lines.push(`${green("●")} config dir + bridge port ${s.cfg.bridge.port} (see /studio)`);
+    lines.push(
+      dim("  place engine: .rbxlx/.rbxmx full · .rbxl LZ4 read/edit · run `shipdock doctor` in a terminal for rojo/luau/publishing checks")
+    );
+    return lines.join("\n");
+  }
+
+  async _tasks() {
+    const { loadTasks, renderTask } = await import("../tasks.js");
+    const tasks = loadTasks(this.session.cwd);
+    this.out.write((tasks.length ? tasks.map(renderTask).join("\n\n") : dim("no tasks yet — ask me to create one with task_create")) + "\n");
+  }
+
   _studioStatusText() {
     const s = this.session.studioInfo;
     const lines = [];
@@ -350,7 +406,7 @@ export class TUI {
   // ---------------- live-region plumbing ----------------
 
   // Region content for the current assistant segment: completed lines + the
-  // partial line, with the magenta "RoForge> " header on the first
+  // partial line, with the magenta "ShipDock> " header on the first
   // non-empty line (leading blank lines from the model stay blank).
   _regionLines() {
     const lines = [...this._segLines];
@@ -358,7 +414,7 @@ export class TUI {
     if (partial) lines.push(partial);
     const first = lines.findIndex((l) => l && l.some((s) => s.text));
     if (first === -1) return [];
-    lines[first] = [{ text: "RoForge> ", attr: ATTR.MAGENTA }, ...lines[first]];
+    lines[first] = [{ text: "ShipDock> ", attr: ATTR.MAGENTA }, ...lines[first]];
     return lines;
   }
 
@@ -458,7 +514,7 @@ export class TUI {
       this._liveRefresh();
     } else {
       if (!this._assistantHeaderShown) {
-        this.out.write(magenta("RoForge> "));
+        this.out.write(magenta("ShipDock> "));
         this._assistantHeaderShown = true;
       }
       if (newLines.length) this.out.write(newLines.map(segsToAnsi).join("\n") + "\n");
@@ -588,8 +644,8 @@ export class TUI {
     const s = this.session;
     this.running = true;
     this.out.write(
-      bold(`RoForge ${VERSION}`) +
-        dim("  —  local Roblox agent  ") +
+      bold(`ShipDock ${VERSION}`) +
+        dim("  —  local Roblox dev environment (formerly RoForge)  ") +
         cyan(s.model) +
         dim(`  (${s.providerName})  ·  ${s.cwd}`) +
         "\n"

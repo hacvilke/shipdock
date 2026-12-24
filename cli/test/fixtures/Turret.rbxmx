@@ -1,0 +1,30 @@
+<roblox version="4">
+  <Item class="Model" referent="0">
+    <Properties>
+      <string name="Name">Turret</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Part" referent="1">
+      <Properties>
+        <string name="Name">Head</string>
+      </Properties>
+    </Item>
+    <Item class="RemoteEvent" referent="2">
+      <Properties>
+        <string name="Name">ScanRemote</string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="3">
+      <Properties>
+        <string name="Name">TurretAI</string>
+        <string name="Source"><![CDATA[local turret = script.Parent
+local target = nil
+local function step(dt)
+	if target then turret:SetAttribute("LastScan", os.clock()) end
+end
+return { Step = step }
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

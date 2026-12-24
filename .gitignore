@@ -4,4 +4,7 @@ server/data/
 *.rbxm.bak
 .DS_Store
 trace.json
-bin/
+/bin/
+.shipdock/
+
+server/test/tmp-data-*/

@@ -64,14 +64,36 @@ export async function webSearch(cfg, query, max = 6) {
 
 function ipIsPrivate(ip) {
   if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+    const [a, b, c] = ip.split(".").map(Number);
+    return (
+      a === 10 || a === 127 || a === 0 || a >= 224 || // private, loopback, unspecified, multicast/reserved/broadcast
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254) || // link-local
+      (a === 100 && b >= 64 && b <= 127) || // CGNAT shared address space
+      (a === 198 && (b === 18 || b === 19)) || // benchmarking
+      (a === 192 && b === 0 && (c === 0 || c === 2)) || // IETF assignments + TEST-NET-1
+      (a === 198 && b === 51 && c === 100) || // TEST-NET-2
+      (a === 203 && b === 0 && c === 113) // TEST-NET-3
+    );
   }
-  const lower = ip.toLowerCase();
-  if (lower === "::1" || lower === "::" || lower === "::ffff:0.0.0.0") return true;
-  if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
-  if (lower.startsWith("fe80:")) return true;
-  if (lower.startsWith("::ffff:")) return ipIsPrivate(lower.slice(7));
+  const addr = ip.toLowerCase().split("%")[0];
+  if (addr === "::1" || addr === "::") return true;
+  // IPv4-embedded forms: ::ffff:a.b.c.d, ::a.b.c.d, ::ffff:xxxx:xxxx (A-10)
+  const dotted = addr.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted && (addr.startsWith("::ffff:") || addr.startsWith("::"))) return ipIsPrivate(dotted[1]);
+  const hexMapped = addr.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexMapped) {
+    const hi = parseInt(hexMapped[1], 16);
+    const lo = parseInt(hexMapped[2], 16);
+    return ipIsPrivate(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  const firstSeg = addr.split(":")[0];
+  const seg = firstSeg === "" ? 0 : parseInt(firstSeg, 16);
+  if ((seg & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((seg & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((seg & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  if (addr.startsWith("2001:db8:") || addr.startsWith("2001:0db8:")) return true; // documentation
   return false;
 }
 
@@ -85,6 +107,31 @@ async function assertPublicHost(hostname) {
   if (!addresses.length || addresses.some((a) => ipIsPrivate(a.address))) {
     throw new Error(`Blocked: ${host} resolves to a private/loopback address`);
   }
+}
+
+// A-04/B-03: enforce the size cap WHILE streaming — the previous
+// arrayBuffer()-then-check buffered the entire body (8MiB+ through a
+// 512KiB cap) before refusing.
+async function readBodyCapped(res, maxBytes) {
+  if (!res.body || typeof res.body.getReader !== "function") {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) throw new Error(`Content too large (${buf.byteLength} bytes)`);
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`Content too large (>${maxBytes} bytes)`);
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, total);
 }
 
 export async function fetchUrl(rawUrl, { maxBytes = 512 * 1024, maxChars = 60000, timeoutMs = 15000 } = {}) {
@@ -114,8 +161,7 @@ export async function fetchUrl(rawUrl, { maxBytes = 512 * 1024, maxChars = 60000
     if (ctype.includes("octet-stream") || ctype.includes("zip") || ctype.includes("pdf")) {
       throw new Error(`Refusing binary content (${ctype || "unknown type"})`);
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength > maxBytes) throw new Error(`Content too large (${buf.byteLength} bytes)`);
+    const buf = await readBodyCapped(res, maxBytes);
     let text = buf.toString("utf8");
     if (ctype.includes("html")) text = htmlToText(text);
     text = text.replace(/\r\n/g, "\n").trim();

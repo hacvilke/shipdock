@@ -7,6 +7,7 @@ local Viewport = require(script.Parent.Viewport)
 local LocalTools = require(script.Parent.LocalTools)
 local Pro = require(script.Parent.Pro)
 local ProModuleLoader = require(script.Parent.ProModuleLoader)
+local OutputLog = require(script.Parent.OutputLog)
 local Selection = game:GetService("Selection")
 
 local ExtraTools = {}
@@ -929,6 +930,22 @@ local function forgeCloudRestore(args)
 	return ProModuleLoader.restore(args.name, nil)
 end
 
+-- ---------------- forge_output ----------------
+-- Recent Studio Output lines from the plugin's LogService buffer: real
+-- evidence after forge_run / a Play test, instead of assumed success.
+local function forgeOutput(args)
+	local limit = args.limit
+	if type(limit) ~= "number" then
+		limit = 50
+	end
+	local lines, buffered = OutputLog.recent({ limit = limit, errorsOnly = args.errors_only == true })
+	if #lines == 0 then
+		return ("(no Output lines captured yet — %d buffered; run something in Studio (forge_run or Play), then read again)"):format(buffered)
+	end
+	local header = ("Studio Output — last %d line(s) of %d buffered:\n"):format(#lines, buffered)
+	return header .. table.concat(lines, "\n")
+end
+
 local function forgeTeamShare(args)
 	if not args.label or args.label == "" or not args.ref or args.ref == "" then
 		return { ok = false, error = "label and ref are required (e.g. label='level1-wip', ref='place:12345') }"
@@ -1253,6 +1270,21 @@ local TOOLS = {
 			additionalProperties = false,
 		},
 		run = forgeTeamShare,
+	},
+	{
+		name = "forge_output",
+		description =
+			"Read recent Roblox Studio Output log lines (the plugin buffers LogService messages). "
+			.. "Use after forge_run or a Play test to see real errors/prints before claiming a change works.",
+		input_schema = {
+			type = "object",
+			properties = {
+				limit = { type = "integer", description = "Max lines to return, most recent last. 1-200, default 50." },
+				errors_only = { type = "boolean", description = "Only warning/error lines" },
+			},
+			additionalProperties = false,
+		},
+		run = forgeOutput,
 	},
 }
 

@@ -1,0 +1,136 @@
+// Provider error taxonomy (Phase 4, Milestone B).
+//
+// Every adapter failure surfaces as a ProviderError carrying:
+//   - kind:      a stable machine-readable category (see ERROR_KINDS)
+//   - retryable: whether retrying the SAME provider/model could succeed
+//   - status:    the HTTP status, when the failure came from an API response
+//   - providerId / model: which route failed (never the API key)
+//
+// The agent/router layer uses `kind` + `isFallbackEligible` to decide
+// whether to offer the user a fallback route. Messages are written for
+// humans: they say what happened and what to do next, and they NEVER
+// contain credentials (adapters must not interpolate keys into errors).
+
+export const ERROR_KINDS = {
+  // No key / no model / no base URL configured for this route. Retrying the
+  // same route cannot help until config changes; another route may work.
+  CONFIG: "config",
+  // The provider rejected the credentials (401/403 auth-class). The same
+  // key will keep failing; a different provider with a valid key may work.
+  AUTH: "auth",
+  // Rate limit (429). May succeed after the provider's reset window; a
+  // fallback route with separate quota may succeed immediately.
+  RATE_LIMIT: "rate_limit",
+  // The requested model does not exist / is unavailable on this provider
+  // (404-class, retired slugs). A fallback route can succeed right away.
+  MODEL_UNAVAILABLE: "model_unavailable",
+  // The request itself was rejected as malformed (400-class). Retrying the
+  // same request anywhere will fail the same way — do not fall back.
+  BAD_REQUEST: "bad_request",
+  // Provider-side failure (5xx). Worth one retry or a fallback.
+  SERVER: "server",
+  // The request never got a usable HTTP response (DNS, connect, reset).
+  NETWORK: "network",
+  // Our own per-attempt deadline fired. A retry may succeed.
+  TIMEOUT: "timeout",
+  // The user cancelled (Ctrl+C). Never retry, never fall back.
+  ABORTED: "aborted",
+  // Anything else. Treat cautiously: not retryable by default.
+  UNKNOWN: "unknown",
+};
+
+export class ProviderError extends Error {
+  constructor(message, { kind = ERROR_KINDS.UNKNOWN, retryable = false, status = null, providerId = null, model = null } = {}) {
+    super(message);
+    this.name = "ProviderError";
+    this.kind = kind;
+    this.retryable = retryable;
+    this.status = status;
+    this.providerId = providerId;
+    this.model = model;
+  }
+}
+
+// Kinds where trying a DIFFERENT route (another provider/model the user
+// configured) has a real chance of succeeding. Deliberately excludes
+// BAD_REQUEST (same payload fails everywhere) and ABORTED (user intent).
+const FALLBACK_ELIGIBLE_KINDS = new Set([
+  ERROR_KINDS.CONFIG,
+  ERROR_KINDS.AUTH,
+  ERROR_KINDS.RATE_LIMIT,
+  ERROR_KINDS.MODEL_UNAVAILABLE,
+  ERROR_KINDS.NETWORK,
+  ERROR_KINDS.TIMEOUT,
+  ERROR_KINDS.SERVER,
+]);
+
+export function isFallbackEligible(error) {
+  return error instanceof ProviderError && FALLBACK_ELIGIBLE_KINDS.has(error.kind);
+}
+
+function shortBodyText(bodyText) {
+  const text = String(bodyText || "").trim().replace(/\s+/g, " ");
+  return text.length > 300 ? text.slice(0, 300) + "…" : text;
+}
+
+/**
+ * Turn an HTTP error response into a classified ProviderError.
+ *
+ * `label` is the human provider name ("Anthropic"). Provider-specific
+ * friendly messages (e.g. OpenRouter's retired-free-slug hint, Groq's
+ * tokens-per-minute wording) stay in their adapters, which call this only
+ * as the generic fallback.
+ */
+export function classifyHttpError({ label, providerId, model, status, bodyText = "", retryAfterSeconds = 0 }) {
+  const detail = shortBodyText(bodyText);
+  const base = { providerId, model, status };
+
+  if (status === 401 || status === 403) {
+    return new ProviderError(
+      `${label} rejected the credentials (HTTP ${status}). Check the configured key for this provider, ` +
+        `or pick another route: /model <provider:model>.${detail ? ` Provider said: ${detail}` : ""}`,
+      { ...base, kind: ERROR_KINDS.AUTH, retryable: false }
+    );
+  }
+  if (status === 404) {
+    return new ProviderError(
+      `${label} has no model "${model || "(none set)"}" (HTTP 404). It may be retired or mistyped — ` +
+        `list live models with \`shipdock providers --models ${providerId}\`, or pin another route with /model.${detail ? ` Provider said: ${detail}` : ""}`,
+      { ...base, kind: ERROR_KINDS.MODEL_UNAVAILABLE, retryable: false }
+    );
+  }
+  if (status === 429) {
+    const waitHint = retryAfterSeconds > 0 ? ` Wait ~${retryAfterSeconds}s, then send again.` : " Wait a moment, then send again.";
+    return new ProviderError(
+      `${label} rate limit hit (HTTP 429).${waitHint}${detail ? ` Provider said: ${detail}` : ""} ` +
+        `To switch now: /model <provider:model> (e.g. /model gemini:gemini-2.5-flash).`,
+      { ...base, kind: ERROR_KINDS.RATE_LIMIT, retryable: true }
+    );
+  }
+  if (status === 400 || status === 422) {
+    return new ProviderError(
+      `${label} rejected the request as malformed (HTTP ${status}).${detail ? ` Provider said: ${detail}` : ""} ` +
+        `If this persists across models, please report it with the provider message above.`,
+      { ...base, kind: ERROR_KINDS.BAD_REQUEST, retryable: false }
+    );
+  }
+  if (status >= 500) {
+    return new ProviderError(
+      `${label} had a server error (HTTP ${status}).${detail ? ` Provider said: ${detail}` : ""} ` +
+        `Retrying in a moment often works; a fallback route may work immediately.`,
+      { ...base, kind: ERROR_KINDS.SERVER, retryable: true }
+    );
+  }
+  return new ProviderError(
+    `${label} HTTP ${status}${detail ? `: ${detail}` : ""}`,
+    { ...base, kind: ERROR_KINDS.UNKNOWN, retryable: false }
+  );
+}
+
+/** The standard "no key configured" error for a provider route. */
+export function missingKeyError({ label, providerId, model, envVar, loginProvider }) {
+  return new ProviderError(
+    `No ${label} API key. Run \`shipdock login --provider ${loginProvider}\` or set ${envVar}.`,
+    { kind: ERROR_KINDS.CONFIG, retryable: false, providerId, model }
+  );
+}

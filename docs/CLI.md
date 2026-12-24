@@ -12,9 +12,12 @@
 | `roforge install-plugin [bridge\|client]` | Copy the bundled `.rbxm` into Studio's plugins folder (`--list` shows the target dir) |
 | `roforge pro` | Print RoForge Pro license status (attaches to a running bridge, or starts one) |
 | `roforge tools` | List all tools (tier + approval flags) |
-| `roforge login --provider <p>` | Store a key (gemini\|groq\|openrouter\|anthropic\|openai) in `~/.roforge/config.json` (0600) |
-| `roforge providers` | List providers, which keys are set, and the auto-routing order |
+| `roforge login --provider <p>` | Store a key (gemini\|groq\|openrouter\|anthropic\|openai\|local\|compatible) in the credential vault (`<configDir>/credentials.json`, 0600; encrypted at rest when `SHIPDOCK_VAULT_PASSPHRASE` is set) |
+| `roforge providers` | List providers, which keys are set (and from where: env/vault/config), and the auto-routing order |
+| `roforge credentials <list\|set\|remove\|encrypt\|decrypt\|migrate> [ns name]` | Manage the credential vault (`ai`/`roblox`/`generic` namespaces); plain 0600 (labelled PLAINTEXT) or scrypt+AES-256-GCM encrypted |
 | `roforge analyze <file.lua…>` | Official Luau analyzer, with expected Roblox-global notes filtered out |
+| `roforge demo house` | Build the demo house in your open Studio place (needs the bridge plugin) |
+| `roforge scaffold obby` | Push a playable obby (checkpoints, coins, saves, shop, HUD) into your place (needs the bridge plugin) |
 | `roforge config [set key value]` | Show (key-masking) / set configuration |
 | `roforge version` | Version |
 
@@ -58,9 +61,11 @@ providers, one of which is free to start:
 |---|---|---|---|
 | **gemini** | `GEMINI_API_KEY` | yes — ~1,500 req/day, no card (aistudio.google.com) | `gemini-2.5-flash` |
 | **groq** | `GROQ_API_KEY` | yes — ~1,000 req/day per model (console.groq.com) | `llama-3.3-70b-versatile` |
-| **openrouter** | `OPENROUTER_API_KEY` | yes — `:free` models, req/day limits | `qwen/qwen3-coder` (free: `qwen/qwen3-coder:free`) |
+| **openrouter** | `OPENROUTER_API_KEY` | yes — `:free` models, req/day limits | `qwen/qwen3-coder` (free: `nvidia/nemotron-3-super-120b-a12b:free`) |
 | **anthropic** | `ANTHROPIC_API_KEY` | no | `claude-sonnet-4-5` |
 | **openai** | `OPENAI_API_KEY` | no | `gpt-4.1` |
+| **local** | `SHIPDOCK_LOCAL_API_KEY` (optional) | n/a — your own machine | explicit only (keyless ok): discover with `shipdock providers --models local` |
+| **compatible** | `SHIPDOCK_COMPAT_API_KEY` (optional) | n/a — your endpoint | explicit only; needs a base URL (`SHIPDOCK_COMPAT_BASE_URL`) |
 
 **Auto-routing (default):** `provider: "auto"` picks the first configured
 key, **free tiers first** (gemini → groq → openrouter → anthropic →
@@ -165,3 +170,25 @@ Studio plugins are gated in CI too (`studio-bridge/`): the PNG encoder is
 validated pixel-by-pixel under the standalone `luau` interpreter,
 `luau-analyze` runs with a syntax-error-only gate (Roblox globals are
 expected unknowns outside Studio), and Rojo builds both plugins.
+
+## ShipDock commands
+
+`shipdock` is the new name; `roforge` runs the identical entry point.
+
+| Command | What it does |
+|---|---|
+| `shipdock inspect <place> [--json] [--all]` | Index a `.rbxl`/`.rbxlx`/`.rbxm`/`.rbxmx` file: instances, scripts+hashes, require graph, remotes, DataStores, warnings. ZSTD binary → decoded via `zstd` CLI if installed, else inventory + exit 2. |
+| `shipdock extract <place> <dir>` | Unpack a place into editable files (`.server.lua`/`.client.lua`/`.lua`, `.shipdock.json`, `.instance.json`, manifest, best-effort `default.project.json`). |
+| `shipdock build <place\|dir> -o <out> [--base <place>] [--prune] [--compress lz4\|zstd\|none]` | From a dir: pack onto base place. From a place: validate + reserialize. Output is re-parsed and compared before success is reported. `.rbxl` via binary surgery (existing binary + script edits) or `rojo build`. |
+| `shipdock diff <a> <b>` | Script-hash diff of two place files. |
+| `shipdock publish <built.rbxl\|rbxlx> [--universe N] [--place N] [--saved] [--yes]` | Roblox Open Cloud publish — validates locally first (10 MiB limit), LIVE publishes need confirmation or `--yes`, `--saved` stages a private version (env/vault: `ROBLOX_OPEN_CLOUD_API_KEY` or `shipdock credentials set roblox openCloudApiKey`, `ROBLOX_UNIVERSE_ID`, `ROBLOX_PLACE_ID`). |
+| `shipdock lint <place> [--json]` | Validation + intelligence warnings + luau-analyze gate; lists what remains unverified. |
+| `shipdock context <place> "<words>"` | Ranked relevant scripts/remotes/UI with dependency closure + suggested reads. |
+| `shipdock merge <place> <model> [-o out] [--into path] [--on-clash error\|suffix\|replace]` | Merge a model into a place (containers created + reported). |
+| `shipdock tasks [create "<t>" [--place f] \| plan "<t>" --place f --query "..." \| update <i> <status> --id <id> \| verify <id> \| report <id> \| resume <id>]` | Structured tasks in `.shipdock/tasks.json`; verify gates `done` and fails on new warnings vs baseline. |
+| `shipdock doctor` | Provider/Studio/rojo/luau-analyze/publishing status (no secrets printed). |
+
+TUI additions: `/place <file>`, `/doctor`, `/tasks`. Agent tools:
+`place_inspect/tree/read/write_script/diff`, `publish_place`,
+`task_create/update/verify/list` + `task_plan/report/resume`, `place_query_context`, `place_lint`, `place_merge`, `place_import_runtime`, `physics_audit`. Limits (binary→XML dropped
+types, static-analysis scope) are documented in `docs/SHIPDOCK.md`.

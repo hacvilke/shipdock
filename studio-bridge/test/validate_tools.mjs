@@ -79,6 +79,10 @@ const steps = [
   { tool: "forge_write", args: { path: "Workspace.RoForgeHouse.Main", source: "print('roforge')" }, expect: "Wrote" },
   { tool: "forge_read", args: { path: "Workspace.RoForgeHouse.Main" }, expect: "roforge" },
   { tool: "forge_run", args: { code: "return 40 + 2" }, expect: "returned: 42" },
+  // Output buffer: under the stub no log lines are emitted, so the tool must
+  // report its (empty) buffer cleanly instead of crashing on LogService.
+  { tool: "forge_output", args: {}, expect: "no Output lines captured yet" },
+  { tool: "forge_output", args: { limit: 5, errors_only: true }, expect: "no Output lines captured yet" },
   { tool: "forge_delete", args: { path: "Workspace.RoForgeHouse.Lamp" }, expect: "Destroyed Workspace.RoForgeHouse.Lamp" },
 ];
 
@@ -91,6 +95,7 @@ const lua = makeToolsLua({
     ExtraTools: read(B + "ExtraTools.lua"),
     Http: read(B + "Http.lua"),
     LocalTools: read(B + "LocalTools.lua"),
+    OutputLog: read(B + "OutputLog.lua"),
     PngEncoder: read(B + "PngEncoder.lua"),
     Pro: read(B + "Pro.lua"),
     ProModuleLoader: read(B + "ProModuleLoader.lua"),
@@ -108,6 +113,7 @@ const lua = makeToolsLua({
           { Name: "ExtraTools", id: "ExtraTools" },
           { Name: "Http", id: "Http" },
           { Name: "LocalTools", id: "LocalTools" },
+          { Name: "OutputLog", id: "OutputLog" },
           { Name: "PngEncoder", id: "PngEncoder" },
           { Name: "Pro", id: "Pro" },
           { Name: "ProModuleLoader", id: "ProModuleLoader" },

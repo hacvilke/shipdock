@@ -9,8 +9,8 @@ process.env.ROFORGE_TOKEN_TTL_MS = "3600000";
 const { login, verifyToken, issueToken } = await import("../src/auth.js");
 const { config } = await import("../src/config.js");
 
-test("login creates a user and returns a valid token", () => {
-  const out = login("alice", "password123");
+test("login creates a user and returns a valid token", async () => {
+  const out = await login("alice", "password123");
   assert.ok(out.token.startsWith("rf1."));
   assert.equal(out.username, "alice");
   const verified = verifyToken(out.token);
@@ -18,22 +18,22 @@ test("login creates a user and returns a valid token", () => {
   assert.equal(verified.username, "alice");
 });
 
-test("login with wrong password for existing user fails", () => {
-  login("alice", "password123");
-  assert.throws(() => login("alice", "wrongpass99"), /Invalid username or password/);
+test("login with wrong password for existing user fails", async () => {
+  await login("alice", "password123");
+  await assert.rejects(login("alice", "wrongpass99"), /Invalid username or password/);
 });
 
-test("username format is enforced", () => {
-  assert.throws(() => login("a", "password123"), /Username/);
-  assert.throws(() => login("bad name!", "password123"), /Username/);
+test("username format is enforced", async () => {
+  await assert.rejects(login("a", "password123"), /Username/);
+  await assert.rejects(login("bad name!", "password123"), /Username/);
 });
 
-test("short password is rejected", () => {
-  assert.throws(() => login("bob", "short"), /Password/);
+test("short password is rejected", async () => {
+  await assert.rejects(login("bob", "short"), /Password/);
 });
 
-test("tampered token is rejected", () => {
-  const { token } = login("carol", "password123");
+test("tampered token is rejected", async () => {
+  const { token } = await login("carol", "password123");
   const parts = token.split(".");
   // flip a character in the signature
   parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
@@ -45,10 +45,10 @@ test("forged payload with valid-looking format is rejected", () => {
   assert.equal(verifyToken(`rf1.${payload}.deadbeef`), null);
 });
 
-test("expired token is rejected", () => {
+test("expired token is rejected", async () => {
   const oldTtl = config.tokenTtlMs;
   config.tokenTtlMs = -1000;
-  const { token } = login("dave", "password123");
+  const { token } = await login("dave", "password123");
   config.tokenTtlMs = oldTtl;
   assert.equal(verifyToken(token), null);
 });

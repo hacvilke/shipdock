@@ -1,0 +1,80 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="2">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[return { Coins = 250, Theme = "default" }
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="RemoteEvent" referent="3">
+      <Properties>
+        <string name="Name">ShopRemote</string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="4">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="5">
+      <Properties>
+        <string name="Name">GameMain</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[local ShopRemote = game:GetService("ReplicatedStorage"):WaitForChild("ShopRemote")
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
+ShopRemote.OnServerEvent:Connect(function(player, itemId)
+	print(player.Name, "bought", itemId, Config.Coins)
+end)
+local ds = game:GetService("DataStoreService"):GetDataStore("PlayerData_v1")
+print(ds ~= nil)
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="6">
+      <Properties>
+        <string name="Name">ShopService</string>
+        <string name="Source"><![CDATA[local M = {}
+function M:Price(itemId) return 100 end
+return M
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="7">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="8">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="9">
+        <Properties>
+          <string name="Name">HUD</string>
+          <string name="Source"><![CDATA[print("HUD ready", script.Parent.Name)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="10">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Part" referent="11">
+      <Properties>
+        <string name="Name">SpawnPart</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

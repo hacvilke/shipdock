@@ -2,7 +2,20 @@
 // Single-node MVP; for production, swap the Map for Redis with the same API.
 const windows = new Map(); // key -> number[] of timestamps (ascending)
 
+// A-11: keys were retained forever (measured ~271B/key; 30k distinct keys
+// ≈ 7.8MB and growing). When the map grows past the cap, sweep keys whose
+// windows have fully expired.
+const MAX_KEYS = 4096;
+function sweep(now) {
+  const cutoff = now - 60_000;
+  for (const [k, arr] of windows) {
+    while (arr.length && arr[0] <= cutoff) arr.shift();
+    if (!arr.length) windows.delete(k);
+  }
+}
+
 export function checkRate(key, limitPerMin, now = Date.now()) {
+  if (windows.size >= MAX_KEYS) sweep(now);
   const cutoff = now - 60_000;
   let arr = windows.get(key);
   if (!arr) {
@@ -20,4 +33,8 @@ export function checkRate(key, limitPerMin, now = Date.now()) {
 
 export function _reset() {
   windows.clear();
+}
+
+export function _size() {
+  return windows.size;
 }

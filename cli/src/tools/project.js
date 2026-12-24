@@ -2,6 +2,8 @@
 // "agent edits your project files" workflow). cwd-scoped, with path guards.
 import fs from "node:fs";
 import path from "node:path";
+import { safeJoin, isWithinRoot } from "../paths.js";
+import { writeFileAtomicSync } from "../atomic.js";
 import { execFile } from "node:child_process";
 import { truncate } from "../util.js";
 
@@ -9,16 +11,6 @@ const IGNORED = new Set([
   "node_modules", ".git", "dist", "build", ".rojo", "coverage", ".venv", "out", "target", "__pycache__", ".next",
 ]);
 
-function isWithin(root, p) {
-  const rel = path.relative(root, p);
-  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-function safeJoin(root, p) {
-  const abs = path.resolve(root, p);
-  if (!isWithin(root, abs)) throw new Error(`path escapes the project root: ${p}`);
-  return abs;
-}
 
 function listTree(root, dir = "", depth = 0, maxDepth = 4, acc = [], cap = { n: 0 }) {
   if (depth > maxDepth || cap.n > 500) return acc;
@@ -89,7 +81,7 @@ export function projectTools({ cwd, luauAnalyzePath }) {
       execute: async (args) => {
         const abs = safeJoin(root, args.path);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, String(args.content));
+        writeFileAtomicSync(abs, String(args.content)); // A-03 atomic
         return `Wrote ${String(args.content).length} chars to ${args.path}`;
       },
     },
@@ -116,7 +108,7 @@ export function projectTools({ cwd, luauAnalyzePath }) {
         if (src.indexOf(args.old_text, idx + 1) !== -1) {
           throw new Error("old_text is not unique in the file — include more surrounding context");
         }
-        fs.writeFileSync(abs, src.slice(0, idx) + args.new_text + src.slice(idx + args.old_text.length));
+        writeFileAtomicSync(abs, src.slice(0, idx) + args.new_text + src.slice(idx + args.old_text.length));
         return `Edited ${args.path}`;
       },
     },
@@ -144,6 +136,10 @@ export function projectTools({ cwd, luauAnalyzePath }) {
             const p = path.join(dir, e.name);
             if (e.isDirectory()) walk(p);
             else {
+              // Symlinked files: Dirent reports them as neither file nor
+              // directory, and readFileSync would follow the link outside
+              // the project (A-01 residual via directory walks).
+              if (!isWithinRoot(root, p)) continue;
               if (args.glob && !e.name.toLowerCase().includes(args.glob.toLowerCase())) continue;
               if (p.length > 300 || !/\.(lua|md|json|txt|rbxl)$/.test(e.name)) continue;
               try {
@@ -194,12 +190,25 @@ export function projectTools({ cwd, luauAnalyzePath }) {
           execute: async (args) => {
             const abs = safeJoin(root, args.path);
             if (!fs.existsSync(abs)) throw new Error(`no such file: ${args.path}`);
-            const { code, out } = await runShell(`"${luauAnalyzePath}" "${abs}"`, root, 30000);
+            const { code, out } = await runFile(luauAnalyzePath, [abs], root, 30000);
             return code === 0 ? "No analyzer issues found." : truncate(out, 6000);
           },
         }
       : null,
   ].filter(Boolean);
+}
+
+// argv execution WITHOUT a shell (A-02): the file path is passed as a
+// single argv entry, so crafted filenames (quotes, $(), backticks) can
+// never break out into shell injection. Used by luau_analyze only —
+// project_run intentionally runs a user command through the shell.
+function runFile(file, argv, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    execFile(file, argv, { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
+      resolve({ code, out: [stdout, stderr].filter(Boolean).join("\n") || "(no output)" });
+    });
+  });
 }
 
 function runShell(command, cwd, timeoutMs) {

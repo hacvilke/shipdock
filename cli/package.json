@@ -1,9 +1,10 @@
 {
   "name": "roforge-cli",
-  "version": "0.3.25",
-  "description": "RoForge \u2014 Claude-Code-style local AI agent for Roblox Studio. BYOK, zero backend, zero dependencies.",
+  "version": "0.26.0",
+  "description": "ShipDock (formerly RoForge) \u2014 local AI development environment for Roblox games. BYOK, zero backend, zero dependencies.",
   "type": "module",
   "bin": {
+    "shipdock": "bin/roforge.js",
     "roforge": "bin/roforge.js"
   },
   "scripts": {
@@ -32,6 +33,7 @@
     "src",
     "dist",
     "demo",
+    "templates",
     "README.md"
   ],
   "repository": {

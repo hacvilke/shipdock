@@ -1,7 +1,942 @@
 # Changelog
 
 All user-facing changes. Dates are the build date, not a public release —
-RoForge is pre-1.0.
+ShipDock (formerly RoForge) is pre-1.0.
+
+## 0.26.0 — 2026-12-21 — Phase 5G: final fixes & production readiness
+
+Phase 5 Milestone G (last) fixed the consolidated register in
+severity order — every finding reproduced first, minimal targeted
+fix, regression test failing before and passing after. **Both
+Highs and all ten Mediums are closed**: symlink escapes
+(`cli/src/paths.js` — one realpath-confined `safeJoin` replacing six
+lexical copies; symlinked project roots still work, directory walks
+skip escaping entries), `luau_analyze` shell injection (argv
+`execFile`, no shell), non-atomic writes (`cli/src/atomic.js`
+tmp+rename everywhere durable; corrupt config/tasks/users stores
+quarantined byte-for-byte, server auth fails closed), `url_fetch`
+now streams with its byte cap enforced mid-body (CLI + server) and
+the SSRF guard covers CGNAT/benchmark/reserved/documentation
+ranges and IPv4-mapped IPv6 in dotted and hex forms, server login
+is throttled per IP+username with a loopback default bind and
+async scrypt, plugin command/mutating tools are always-confirm
+(destructive-class: yolo/headless can no longer auto-run them) with
+bare-argv-slot option injection refused, transaction apply
+revalidates against descriptor-time hashes, the credential vault
+gains a cross-process lockfile (120/120 concurrent writes survive;
+stale locks from crashed holders break), persistent memory again
+reaches the provider payload, and intel/index quadratic paths
+(per-script `findByPath` scans, a per-script invariant flatMap, and
+an O(n²) mention scan) are now map-based (15.9s → 0.33s at 6k
+scripts). Low/Info opportunistic closures: bridge timeout plumbing
+(server `jobTimeoutMs` honored; sync keeps its 120s floor),
+explicit bridge too-large errors replacing silent truncation,
+CDATA entity-decoding corruption fixed, journal recovery/rollback
+guards (missing `files[]`, escaping paths, backup confinement),
+rate-limiter key eviction, publish `redirect:"manual"`. Remaining
+open: 10 Low + 8 Info dispositioned in `PHASE5_TEST_REPORT.md` §G.2
+(recursion-depth crashes, truncated-XML leniency, provider-error
+key echo, aborted shell orphans, extract/sync scaling, and
+accepted-by-design items). CLI suite: 374 pass / 1 skipped / 375
+total (+30 regression tests in `cli/test/phase5g.test.js`); server
+26/26. Live items (Studio sync/bridge plugin, ProfileStore-live,
+publish-live, recovery drills) remain OPEN behind the 4A gates —
+nothing in Phase 5 was verified live.
+
+## 0.25.0 — 2026-12-21 — Phase 5F: integration & end-to-end testing
+
+Phase 5 Milestone F drove complete flows through the real code paths
+with mock transports and local integration only — no live provider,
+Roblox, or DataStore calls (evidence probe preserved at
+`scripts/phase5f-probes.mjs`; 8 new tests in `cli/test/phase5f.test.js`;
+no behaviour changes — fixes consolidate in G). Verified end-to-end:
+a full Session turn (stubbed OpenAI SSE → real tools execute → memory
+journal persisted; approval grant and decline both behave), provider
+fallback on a real 429 dispatch → announced switch → Gemini
+completes, the Studio bridge protocol against an independent fake-
+Studio HTTP client (claim/result/auth/16MiB-cap/not-connected
+fast-fail), publish request formation against a mock fetch (exact
+URL/header/body capture, typed errors, API-key redaction even when
+the upstream body echoes the key, zero-fetch preflight rejects), and
+ShipDock→Rojo→ShipDock roundtrip fidelity. Two defects surfaced:
+**persistent-memory prompt injection is dead in the normal send path**
+(the summary guard trips on the just-pushed user message, so earlier
+sessions' memory never reaches the provider — journal and
+memory_recall tool unaffected) and bridge tools hardcode a 60s job
+timeout ignoring server configuration. Consolidated register:
+**0 Critical, 2 High, 10 Medium, 19 Low, 9 Info** (40 findings).
+CLI suite: 344 pass / 1 skipped / 345 total. Live items (Studio
+sync/bridge plugin, ProfileStore-live, publish-live) remain OPEN
+behind the 4A gates.
+
+## 0.24.0 — 2026-12-21 — Phase 5E: performance, stress & resource testing
+
+Phase 5 Milestone E measured scaling behaviour against the Phase 3
+baselines (identical Node/core context; no regression) and stress
+probed the hot paths with controlled synthetic fixtures (evidence
+probe preserved at `scripts/phase5e-probes.mjs`; 5 new tests in
+`cli/test/phase5e.test.js`; no behaviour changes — fixes consolidate
+in G). Headline results: **quadratic blowups at script scale** —
+`buildIntelGraph` 1.7s→48.8s from 2k→10k scripts, `extractPlace`
+1.5s→37.8s (root cause: a full recursive directory scan per script
+in the Rojo-project builder; raw-filesystem baseline excludes the
+fs), `buildPlaceIndex` 238ms→8.6s; **sync state-write amplification**
+— 165MiB written for a 1,314-script push (per-path whole-state
+rewrites, O(n²) bytes). Quantified earlier findings: server login
+~40ms sync scrypt inflates `/health` latency 4.2ms→24–34ms during a
+12-burst; rate-limiter keys retained forever at ~271B/key; url_fetch
+materializes the full body (incl. 32MiB through a 512KiB cap) before
+rejecting. Verified healthy: XML parse/build ~linear to ~20k
+instances (11.6MB), binary parse 22ms at 6.5k instances, 300-file
+transaction apply 84ms. Consolidated register: **0 Critical, 2 High,
+9 Medium, 18 Low, 9 Info** (38 findings). CLI suite: 336 pass /
+1 skipped / 337 total.
+
+## 0.23.0 — 2026-12-21 — Phase 5D: data integrity, concurrency & recovery
+
+Phase 5 Milestone D probed torn writes, corrupt journals, concurrent
+applies, real SIGKILL interruption/recovery, cross-process races, and
+ProfileStore Mock outage scenarios (evidence probe preserved at
+`scripts/phase5d-probes.mjs`; 6 new tests in `cli/test/phase5d.test.js`
+plus 9 new checks in the ProfileService spec, now 35/35; no `src/`
+behaviour changes — fixes consolidate in G). Headline results:
+**transaction apply never revalidates hashes or locks** — external
+edits between plan and apply are silently overwritten and two
+concurrent applies to the same target both commit; **credential vault
+lost updates confirmed** under tight cross-process writes (87/120 keys
+persisted, no file locking, scrypt widens the window); a torn `.rbxlx`
+write parses back as a *partial* place (6 of 12 instances) compounding
+non-atomic writes with lenient XML parsing; a torn server `users.json`
+silently resets the account store (first-login-after-crash window).
+Verified sound: transaction SIGKILL atomicity (24/24 files restored),
+sync SIGKILL roll-forward recovery, rollback refusal of escaping
+paths and missing-backup reporting, ProfileStore Mock outage
+behaviour (autosave-outage continuity, leave-retry persistence,
+fail-closed steal, Mock/live isolation — fake-DataStore evidence
+only). Consolidated register: **0 Critical, 2 High, 8 Medium, 15 Low,
+9 Info** (34 findings) — full evidence in `PHASE5_TEST_REPORT.md`.
+CLI suite: 331 pass / 1 skipped / 332 total.
+
+## 0.22.0 — 2026-12-21 — Phase 5C: security & credential audit (severities finalized)
+
+Phase 5 Milestone C ran live security probes against a local server
+instance, the plugin gating path, the SSRF guards, terminal rendering,
+redaction layers, the credential vault, publish inputs, and the bridge
+(evidence probe preserved at `scripts/phase5c-probes.mjs`; 14 new tests
+in `cli/test/phase5c.test.js`; no behaviour changes — fixes consolidate
+in G). Headline results: an **IPv4-mapped IPv6 SSRF bypass**
+(`[::ffff:7f00:1]` reaches fetch in both CLI and server guards) plus
+CGNAT/benchmark/reserved ranges passing the guard and DNS-rebinding
+TOCTOU by construction; provider error bodies echo API keys verbatim
+through classifyHttpError → adapters → agent onError (OpenAI-style
+key-echo errors would print the user's key); terminal escape sequences
+pass through markdown and tool-result rendering unfiltered; the
+approval prompt truncates args at ~100 chars, hiding decisive command
+tails. Verified sound: server token lifecycle (tamper/expiry/deletion
+all 401, equal-cost scrypt on both login paths), vault perms/tamper/
+symlink handling, publish numeric-id + versionType validation and
+key redaction, doctor output hygiene, plugin approval gating in the
+interactive path (declined ⇒ never executes), bundled-only skills.
+Final register: **0 Critical, 2 High** (symlink escape; luau_analyze
+filename injection), **6 Medium**, 11 Low, 8 Info across 27
+consolidated findings — full evidence table in `PHASE5_TEST_REPORT.md`.
+CLI suite: 325 pass / 1 skipped / 326 total.
+
+## 0.21.0 — 2026-12-21 — Phase 5B: deep functional & adversarial testing
+
+Phase 5 Milestone B executed the adversarial battery planned in A
+(evidence probe preserved at `scripts/phase5b-probes.mjs`; 20 new
+regression tests in `cli/test/adversarial.test.js`; no behaviour
+changes — fixes consolidate in G). Headline confirmations: symlink
+escape reproduced through 16 tool paths (project read/write/edit/tree/
+search, place inspect/read/write/merge, intel, ProfileStore scaffold/
+audit, sync snapshot, transactions write + place_script) with lexical
+traversal still blocked; `luau_analyze` filename injection confirmed
+via both `$(...)` substitution and quote-breakout; `url_fetch` (CLI +
+server) measurably buffers full 8 MiB bodies before its 512 KiB cap
+fires; XML parse stack-overflows at nesting depth 3453 (walks and both
+serializers share the recursion). New findings beyond A: XML round-trip
+silently entity-decodes script sources inside CDATA (`&amp;` in a string
+literal becomes `&` — binary path is exact); the XML parser accepts
+truncated/unclosed documents as partial places; the agent loop throws
+uncaught TypeErrors on malformed provider results instead of failing
+cleanly; corrupt `tasks.json` with junk entries crashes `createTask`;
+aborted `project_run` shell children keep running after the abort;
+corrupt transaction journals are invisible to `listTransactions`.
+Positives: 93/93 declared tool-arg types rejected when wrong, CLI
+argument fuzzing exits cleanly with no stack traces, abort between
+turns and huge-result truncation behave, 9/9 fixtures second-generation
+idempotent in both formats, 120-model seeded random battery passes
+binary + XML (240 checks), binary truncations throw clean errors.
+CLI suite: 311 pass / 1 skipped / 312 total. Full register in
+`PHASE5_TEST_REPORT.md` (B-01…).
+
+## 0.20.0 — 2026-12-21 — Phase 5A: architecture & attack-surface audit
+
+Phase 5 (deep security audit, adversarial testing & reliability
+hardening) begins with a complete architecture and attack-surface
+audit — no behaviour changes. Method: codebase inventory (~24.2k lines),
+trust-boundary mapping, targeted hunts (process execution, file writes,
+JSON parsing sites, network listeners, randomness), close reads of the
+highest-risk files, and live evidence probes (preserved at
+`scripts/phase5a-probes.mjs`). Headline findings (full register with
+evidence in `PHASE5_TEST_REPORT.md`): symlink path escape through the
+lexical `safeJoin` helpers (read and write reproduced outside the
+project root); shell injection via crafted filenames in `luau_analyze`;
+non-atomic writes to config/tasks/auth stores; unbounded response
+buffering in `url_fetch`; parser stack overflow on deeply nested XML.
+Bridge authentication, the SSRF guard core, credential-vault crypto,
+and publish error redaction were probe/code-verified sound. A
+28-subsystem testing matrix assigns every area to Milestones B–G.
+17 findings registered (A-01…A-17) with candidate severities for C to
+finalize; fixes consolidate in G per the Phase 5 structure.
+
+## 0.19.0 — 2026-12-21 — Phase 4G: DX, code quality & production integration (Phase 4 complete)
+
+Evidence-driven audit sweep; no behaviour changes. The scaffold test's
+phantom-skip hack is replaced with a proper `t.skip()`, making suite
+totals deterministic (291 pass / 1 skipped / 292, identical across
+runs; previously the self-registering skip made totals flap ±1). A
+real `.gitignore` bug is fixed: the bare `bin/` pattern also ignored
+new files under `cli/bin/` (the shipped entry point) — now `/bin/`
+(root only, as intended) plus `.shipdock/` for project-local state.
+Thirteen proven-dead exports are removed (zero references anywhere,
+including tests; verified by full-suite runs after removal). Docs are
+corrected against the actual CLI surface: CLI.md login row (vault, not
+config.json), provider table (+local/+compatible, current OpenRouter
+free model), missing `credentials`/`demo`/`scaffold` rows, README
+provider/test-count claims and publish quick-start, and a CLI key-
+custody section in SECURITY.md. Startup was profiled (--version ~115ms,
+tools ~210ms, doctor ~170ms; Node startup dominates — no pathology, no
+restructure). Phase 4 (A–G) is now complete except Milestone A's live
+items, which remain OPEN pending user-supplied Studio + test
+credentials. No live calls; no behaviour changes.
+
+### Audit fixes
+- `test/scaffold.test.js`: `test.skip?.call?.(null)` → context
+  `t.skip(...)` — deterministic counts; the skip remains honest.
+- `.gitignore`: `bin/` → `/bin/` (verified with `git check-ignore`:
+  `cli/bin/*` no longer ignored, root `/bin/` still is); added
+  `.shipdock/`.
+- Dead code removed (13): `CONFIG_DIR`, `listTaskSummaries`,
+  `fetchJson`+`HttpError`, `detectPlaceFormat`, `deleteProp`,
+  `getProp`, `findAll`, `diffForests` (+ orphaned `fingerprint`,
+  `stableValue`, `ancestorChanged` cascade), `listToolNames`,
+  `MOVE_UP`. Internal-only exports (42) were kept — they are module
+  API used in-file, not dead code.
+- Docs: `docs/CLI.md` (login→vault row, `credentials`/`demo`/
+  `scaffold` rows, local/compatible provider rows, current OpenRouter
+  free model, build `--compress` flag, unpinned heading), `README.md`
+  (publish quick-start, command list, providers/test-count claims),
+  `docs/SECURITY.md` (CLI credential-custody section).
+- Verified intact: `--help` covers all 25 switch commands; `npm pack
+  --dry-run` ships 81 files incl. `bin/roforge.js` and all Phase 4
+  modules; zero TODO/FIXME markers in src/bin.
+
+## 0.18.0 — 2026-12-21 — Phase 4F: Roblox Open Cloud & automated publishing
+
+Publishing is productionized on the re-verified Open Cloud contract
+(Creator Hub usage guide + Universes v1 reference + official OpenAPI
+size limits, checked 2026-12): `POST /universes/v1/{universeId}/places/
+{placeId}/versions?versionType=Published|Saved`, `x-api-key` with scope
+`universe-places:write`, `.rbxl` octet-stream / `.rbxlx` application/xml,
+success ONLY on a confirmed `{versionNumber}`. Files are validated
+locally before any upload — including the documented **10 MiB limit**
+(refused pre-flight with sizes stated) and a full place parse; ZSTD
+binaries upload unchanged with a warning, and instances of classes the
+API does not update (EditableImage/EditableMesh/PartOperation/
+SurfaceAppearance/BaseWrap) produce warnings. Authorization is explicit
+everywhere: the `publish_place` tool stays destructive-gated, and the
+CLI requires a typed confirmation (or `--yes`) for LIVE publishes while
+`--saved` stages a private, not-live version. No live publishes were
+made (mocked fetch only); Milestone A's live items remain OPEN.
+
+### Publishing engine (`cli/src/place/publish.js`)
+- `validatePublishFile(file)` — extension, existence, non-empty,
+  ≤10 MiB (documented `x-roblox-size-limit` 10,485,760), and content
+  parse. Hard failures are `PublishError` kind `invalid-file` thrown
+  BEFORE any request; ZSTD binaries warn and proceed byte-identical;
+  unsupported-class instances warn with per-class counts. Returns
+  {bytes, format, instanceCount, unsupported, warnings}; content-type
+  follows the DETECTED format.
+- `publishPlaceFile` — 300s default upload timeout (external AbortSignal
+  forwarded by the agent tool), typed failures: not-configured /
+  invalid-request (400) / unauthorized (401) / forbidden (403) /
+  not-found (404) / conflict (409 — not-in-universe OR publish-limit,
+  both stated) / server (5xx) / bad-response / timeout / aborted /
+  network. Server error text is capped and the API key is redacted out
+  of it by construction. A 200 without a numeric versionNumber throws
+  `bad-response` (UNCONFIRMED) — success is never claimed unconfirmed.
+- Key resolution unchanged in shape, now end-to-end explicit:
+  env > credentials vault (`roblox/openCloudApiKey`, Phase 4E) > config.
+
+### CLI & tool
+- `shipdock publish <file> [--universe N] [--place N] [--saved] [--yes]`:
+  prints a validation summary (size, format, instances, ids, warnings),
+  requires typed `yes` confirmation for LIVE (non-TTY shells must pass
+  `--yes`; `--saved` never goes live), and prints the Roblox-confirmed
+  version number only after the upload resolves.
+- `publish_place` tool reports `Published LIVE … (Roblox-confirmed)` vs
+  `Saved staged … NOT live`, forwards cancellation, and appends
+  validation warnings. Still `requiresApproval` + destructive-classified.
+
+### Tests
+- New `cli/test/publish.test.js` (11 tests): request shape for
+  Published/XML and Saved/binary, pre-flight refusals (key, ids,
+  extension, missing, empty, garbage, >10 MiB; exactly-at-limit passes
+  the size gate) with ZERO fetch calls, the full HTTP error-kind table
+  incl. key-echo redaction and nested `errors[]` payloads, unconfirmed-
+  200 rejection, timeout bounding, unsupported-class warnings, env/cfg
+  resolution, and tool wording for Saved vs LIVE.
+
+## 0.17.0 — 2026-12-21 — Phase 4E: secure credential & account management
+
+All secrets now live in a dedicated vault (`<configDir>/credentials.json`)
+with three namespaces — `ai` (provider API keys), `roblox` (Open Cloud
+key), `generic` (search/ShipDock Cloud tokens) — instead of plaintext
+fields in config.json. The vault is either PLAIN (0600, and labelled
+PLAINTEXT everywhere it is written or reported) or ENCRYPTED at rest
+(scrypt + AES-256-GCM; passphrase from `SHIPDOCK_VAULT_PASSPHRASE` or an
+interactive hidden prompt — there is no fallback secret and no silent
+plaintext downgrade). Resolution precedence env > vault > legacy config
+field keeps every existing install working; `shipdock credentials
+migrate` moves legacy plaintext keys (including nested env-style copies)
+into the vault and scrubs them out of config.json. `login` now writes to
+the vault. Listings/doctor/providers show names and key SOURCES only
+(`key: env|vault|config`) — never values. Agent tools have no vault
+access by design: keys never enter prompts or tool results. No live
+calls; Milestone A's live items remain OPEN.
+
+### Credential vault (`cli/src/credentials.js`, new)
+- `readVault`/`writeVault`/`setCredential`/`removeCredential`/
+  `listCredentials` over `{ai, roblox, generic}` string maps. Encrypted
+  files store scrypt params (N=16384, r=8, p=1) + salt; fresh salt/IV
+  per write; AES-256-GCM tag verified on read (wrong passphrase and
+  tampering are indistinguishable → `VaultAuthError`; missing passphrase
+  → `VaultLockedError`, never a plaintext fallback).
+- Atomic writes (tmp + rename, dir 0700 / file 0600), defensive
+  normalization of hand-edited files (unknown namespaces/values dropped).
+- `loadVaultForConfig` NEVER throws: a locked/corrupt vault records
+  `cfg._vault` ({exists, mode, locked, error}) and resolution falls back
+  to env/legacy keys so chat keeps working.
+- `secretFieldMap()` maps every config secret field to its vault slot
+  (all 7 providers + robloxOpenCloudKey + serper/brave/shipdockToken);
+  `cfg._credentialSources[field]` records env|vault|config|none.
+- `migrateLegacyCredentials` imports top-level fields and nested
+  env-style keys (the same lenient import resolveConfig uses), then
+  deep-scrubs those key names from config.json. Idempotent; vault wins
+  on conflict; field NAMES only in results.
+
+### CLI (`bin/roforge.js`)
+- `shipdock credentials list|set|remove|encrypt|decrypt|migrate [ns name]`
+  — set/remove prompt hidden (never argv), encrypt rotates the
+  passphrase (double-entry confirm), decrypt warns it goes PLAINTEXT.
+  Locked vaults prompt to unlock for writes; `list` on a locked vault
+  says how to unlock instead of guessing.
+- `login` saves into the vault (encrypted when a passphrase is
+  available) and scrubs any legacy plaintext copy of that provider's key.
+- `doctor` gains a vault line (mode/locked/count); `providers` shows
+  `key: <source>` per configured provider; publish hints point at
+  `credentials set roblox openCloudApiKey`.
+- Hidden-prompt logic extracted to `cli/src/hiddenPrompt.js`, shared by
+  login and credentials (identical TTY/raw-mode behaviour).
+
+## 0.16.0 — 2026-12-21 — Phase 4D: advanced AI tool execution engine
+
+Every tool call in an agent turn now runs under an explicit execution
+policy (`cli/src/toolrun.js`): arguments are validated against the
+tool's declared schema before anything executes, calls are classified
+read/write/destructive, destructive calls (publishing, delete-shaped
+tools, whole-project targets) always require confirmation — even under
+`approve=yolo` and remembered "always" approvals — and headless runs
+fail closed on destructive calls. Each call has a timeout
+(`toolTimeoutMs`, default 120s), turns have an execution cap
+(`maxToolCallsPerTurn`, default 24), only transiently-failed READ calls
+retry (exactly once; mutating tools never auto-retry), and consecutive
+parallel-safe read calls run concurrently with results kept in call
+order while writes act as barriers. Cancellation is checked before
+every call and forwarded into tool contexts. Conversation behaviour
+(decline strings, repeat-failure guard, truncation, history) is
+unchanged. No live calls; Milestone A's live items remain OPEN.
+
+### Tool execution engine (`cli/src/toolrun.js`, new)
+- `validateToolArgs` — shallow JSON-schema checks (required, primitive
+  types, enums, unknown keys when `additionalProperties: false`).
+  Failures return model-correctable ERROR results; nothing executes.
+  Tools without a usable object schema pass through (their own runtime
+  checks still apply).
+- `classifyToolRisk` — `read` / `write` / `destructive`. Destructive =
+  publish/delete/remove/destroy-shaped tool names, or a write-shaped
+  tool aimed at a broad target (`.`, `*`, `~`, `/`). Destructive calls
+  go through approval with `{ destructive: true }`: session approval
+  never bypasses them via yolo/always-approve, and with no interactive
+  prompter they are DECLINED (fail closed) instead of silently approved.
+- Timeouts race each call (`ToolTimeoutError` → typed `timeout` result);
+  the caller's AbortSignal is forwarded as the tool's ctx signal, and
+  abort checks happen before every call (remaining calls report
+  `aborted`; the agent still stops the turn).
+- Retry: one retry, read-class only, transient-shaped errors only
+  (network codes/messages). Writes never retry.
+- Parallelism: consecutive calls to allowlisted read tools run
+  concurrently (explicit name allowlist + `intel_*` prefix + tools that
+  declare `readOnly: true`; `forge_*` bridge tools are never parallel by
+  default). Any non-read/approval-gated call is a sequential barrier.
+  Results always keep call order.
+- Statuses: ok / error / invalid / declined / unknown / timeout /
+  limit / aborted. Unknown-tool and decline strings are byte-identical
+  to the pre-D loop; repeat-failure guard, truncation, compaction, and
+  image handling still live in the agent exactly as before.
+- Config: `toolTimeoutMs` (120000), `maxToolCallsPerTurn` (24); env
+  `SHIPDOCK_TOOL_TIMEOUT_MS` / `SHIPDOCK_MAX_TOOL_CALLS`.
+
+## 0.15.0 — 2026-12-21 — Phase 4C: intelligent context & token management
+
+ShipDock now budgets context on measured/estimated sizes instead of raw
+character caps, compresses history without losing evidence, persists a
+bounded project memory across sessions, and reports token usage with
+estimates and actuals clearly separated. Retrieval builds on the Phase 3
+intel engine (ranked dossiers + dependency closure) and now accepts an
+estimated-token budget. No live provider calls were made (none available
+here); Milestone A's live items remain OPEN.
+
+### Context engine (`cli/src/context.js`, new)
+- **Estimation, labelled:** `estimateTokens` (chars/4 heuristic) for
+  history/tool text and intel dossiers. Every consumer-facing surface
+  calls these ESTIMATES; provider-reported usage is tracked separately
+  and never blended. Context windows are used only when KNOWN (user
+  config `contextWindowTokens`/`SHIPDOCK_CONTEXT_WINDOW`, or
+  provider-reported values cached from discovery) — unknown stays unknown.
+- **Evidence-preserving compression:** `compressHistory` drops whole
+  turns only (tool pairs never split; active turn always intact). With a
+  known window it budgets to 60% of it; without one it keeps the legacy
+  turn/char behaviour exactly. Either way, dropped turns leave a bounded
+  digest preserving unresolved ERRORs, objectives, tools used, and last
+  assistant notes — surfaced to the user via a compaction notice.
+- **Error-aware truncation:** tool results keep their head plus up to 5
+  ERROR lines from the omitted tail, so the model can still adapt.
+- **Intel budgeting:** `budgetDossiers` trims ranked dossiers to an
+  estimated-token budget (top hit always kept, kept/omitted reported);
+  `intel_context` gained an additive `budgetTokens` argument.
+- **Usage report:** `buildUsageReport`/`renderUsageReport` separate
+  provider-reported input/output/cached tokens from the history-size
+  estimate, window utilization (estimate-based, only when known), and
+  cost (config pricing table; null — never invented — for unknown models).
+
+### Persistent memory (`cli/src/memory.js`, new)
+Bounded per-project journal at `.shipdock/memory/session.json` (atomic
+writes, 0600): objective, plan, inspected/changed files (classified by
+tool), findings, unresolved problems, last successful operation, tool
+activity. Recorded best-effort after every turn; a fresh session's system
+prompt carries only the bounded resume summary (problems + objective
+lead) — earlier conversations are never resent wholesale. Corrupt files
+load as absent, never throw.
+
+### Wiring
+- **Agent:** compaction delegates to the context engine with the session's
+  known window; cached-token fields are normalised across adapters
+  (Anthropic/OpenAI naming) into `usage.cached_tokens`.
+- **Session:** records memory per turn, loads it at init, injects the
+ bounded section only into fresh sessions, exposes `usageReport()`, and
+  extends the status line with cached tokens + `ctx ~est/window (est.)`
+  when the window is known. `cfg._usageTotals` shares actuals with tools.
+- **Tools:** `context_dashboard` (route, actuals vs estimates, window,
+  cost, memory stats) and `memory_recall` (bounded resume summary) —
+  both read-only.
+- **Discovery:** `shipdock providers --models` now persists
+  provider-reported context windows to `modelContextLengths` for the
+  dashboard/compaction.
+
+### Compatibility
+Legacy compaction behaviour is the default when no window is known
+(existing agent tests pass unchanged); intel_context output is unchanged
+unless budgetTokens is passed; usage objects only gain `cached_tokens`.
+Tests: CLI **263 pass / 1 skipped / 0 fail** (+12 new in
+`test/context.test.js`), server **21/0**.
+
+## 0.14.0 — 2026-12-21 — Phase 4B: universal AI provider architecture
+
+ShipDock's AI layer is now provider-independent: one documented adapter
+contract behind every provider, classified errors, live model discovery,
+and routing (per-task models + announced fallbacks) that never switches
+silently. Honest scope note: **no live provider calls were made** this
+session (no keys, no local model server in this environment) — adapters
+and routing are verified against mock SSE servers and injected fake
+fetches, and discovery smokes against absent endpoints fail with
+classified errors. Milestone A's live items remain OPEN.
+
+### Adapter architecture (`cli/src/providers/`)
+- **Contract** (documented in `providers/index.js`): every adapter exposes
+  `chatStream(cfg, params, events)` over the shared internal history/tool
+  format, `listModels(cfg, {fetchImpl})`, and `CAPABILITIES`
+  {streaming, toolCalling, modelDiscovery, usageReporting, visionInput}.
+- **`errors.js`** (new): `ProviderError` with stable `kind` taxonomy
+  (config/auth/rate_limit/model_unavailable/bad_request/server/network/
+  timeout/aborted/unknown), `retryable`, HTTP status, provider+model —
+  never key material. `classifyHttpError` gives friendly, actionable
+  messages; `isFallbackEligible` encodes which failures may route over.
+- **OpenAI-compatible core** (`openai.js` refactored): one parameterized
+  implementation (`createCompatibleChatStream`) now backs OpenAI, Groq,
+  OpenRouter — preserving behaviours incl. Groq's output-token cap,
+  tokens-per-minute 429 wording, and OpenRouter's retired-free-slug hint.
+  `fetchImpl` is injectable everywhere for tests.
+- **`local.js`** (new): keyless local OpenAI-compatible servers (Ollama
+  default `http://localhost:11434/v1`, LM Studio etc. via
+  `SHIPDOCK_LOCAL_BASE_URL`). **`compatible.js`** (new): arbitrary user
+  OpenAI-compatible endpoints (`SHIPDOCK_COMPAT_BASE_URL`, key optional).
+  Both explicit-only — never auto-picked.
+- **Anthropic/Gemini**: same contract — taxonomy errors, discovery
+  (Gemini filters embedding-only models), capabilities. `listModels`
+  surfaces `contextLength` ONLY when the provider reports it
+  (OpenRouter `context_length`, Gemini `inputTokenLimit`, Anthropic
+  `max_input_tokens`) — never estimated or hardcoded.
+
+### Routing + model selection (`providers/index.js`, `config.js`)
+- Precedence, manual always beats automatic, always with a visible reason:
+  explicit `provider:model` pin → `taskModels[kind]` (search/edit/debug/
+  architecture/chat; ref or bare model) → configured/auto (free-first
+  semantics unchanged) → `fallbacks[]` refs. `createRoutedProvider` walks
+  candidates and announces every switch (`⇄ provider switched: …`) via
+  the session's onWarn; aborts and malformed-request errors never switch.
+- New config: `taskModels`, `fallbacks`, `localKey/localBaseUrl`,
+  `compatibleKey/compatibleBaseUrl`; env `SHIPDOCK_PROVIDER/MODEL/
+  LOCAL_*/COMPAT_*` (legacy `ROFORGE_*` still honored). Model defaults
+  remain only as overridable starting points in the one registry table —
+  no model names scattered in code; live ids come from discovery.
+- `shipdock providers` now shows per-provider capabilities, explicit-only
+  markers, the active route with its reason, task models and fallbacks;
+  `shipdock providers --models [provider]` discovers live model ids
+  (with context windows when reported). `login` accepts `local`/
+  `compatible` (empty key = valid) and rejects unknown providers cleanly.
+
+### Compatibility
+All Phase 1–3 behaviour preserved: existing provider tests, session
+error contracts (auto-no-keys throws friendly help; explicit-unconfigured
+surfaces its named error via onWarn), `roforge` alias, legacy env/config.
+One test evolved deliberately: the registry-sanity check now requires
+default models only of cloud providers (explicit-only providers declare
+a base field + NO hardcoded model instead).
+
+## 0.13.0 — 2026-12-21 — Phase 4A: live-integration verification (environment-limited)
+
+Phase 4 opens with verification, not features. This environment has **no
+Roblox Studio binary and no Roblox/provider credentials**, so the live
+items below could not be executed — they are recorded as OPEN with exact
+closing steps in `PHASE4_PROGRESS.md`, and nothing here claims a live pass.
+
+### Verified this session (actual outputs)
+- Baseline intact: CLI **235 pass / 1 skipped / 0 fail**, server **21/0**
+  (identical to Phase 3G close; version bump is the Phase 3G precedent for
+  a verification milestone, not a live-success claim).
+- **Open Cloud publish code vs current official docs:** endpoint
+  (`POST /universes/v1/{universeId}/places/{placeId}/versions?versionType=`),
+  `x-api-key` auth (scope `universe-places:write`), content types, and
+  `{versionNumber}` response all match the Creator Hub usage guide.
+  Documented limitations recorded for Milestone F (Beta endpoint; does not
+  update EditableImage/EditableMesh/PartOperation/SurfaceAppearance/
+  BaseWrap; 404/409 semantics). No real upload was attempted.
+- **Failure behaviour at every live boundary (7/7 local probes):** bridge
+  `/health` honestly reports disconnected; bridge jobs 401 without/with a
+  wrong token, 200 with the correct token; publish without a key refuses
+  cleanly with guidance and sends nothing; zero `forge_*` tools exist
+  without a bridge server; `studio_sync_plan` without a bridge returns an
+  honest ERROR (no crash, no phantom capability).
+
+### Still OPEN (blocked on Studio + scoped test credentials)
+ProfileStore vs real DataStores; Studio sync round-trip + bridge plugin
+in running Studio; Open Cloud publish (Saved→Published on a throwaway
+universe). Exact step-by-step checklist: `PHASE4_PROGRESS.md` §"Exact
+remaining live-verification steps". Mock/harness results were not
+transcribed as live passes anywhere.
+
+## 0.12.0 — 2026-12-21 — Phase 3G: production verification (Phase 3 complete)
+
+Final Phase 3 milestone: full verification pass over everything A–F built,
+vs the Phase 2 baseline (0.5.0: CLI 185 pass / 1 skipped). No new features;
+one real defect found by the end-to-end smoke and fixed, with a regression
+test. Honest scope note up front: **no live Studio or DataStore pass was
+possible in this environment** (no Studio binary, no Roblox credentials —
+`shipdock doctor` confirms both), so the items below marked "still
+unverified live" remain exactly that. Nothing live is claimed.
+
+### Verification results (actual outputs, this session)
+- CLI suite: **235 pass / 1 skipped / 0 fail** (236 total). The single skip
+  is pre-existing and understood: the scaffold-obby `luau-compile` syntax
+  check skips because no `luau-compile` binary is bundled (converting it
+  needs luau-analyze-class tooling; documented, not hidden). Every oracle
+  test whose tool exists (Rojo, zstd, Luau spec) executed for real.
+- Server suite: **21 pass / 0 fail**. ProfileStore file: 7/7 incl. the
+  26-check Luau spec executed under Luau 0.751.
+- Recovery drills (in-suite, all green): transaction rollback/crash-recover,
+  sync roll-forward recover, ProfileStore outage fail-closed + two-server
+  takeover.
+- Performance sanity (`scripts/phase3-perf.mjs`, new, re-runnable): all
+  seven shipped fixtures parse/build/reparse with instance counts preserved;
+  worst observed parse 4.7ms, build (lz4) 6.4ms, `buildPlaceIndex` 6.8ms,
+  `buildIntelGraph` 8.4ms on this 2-core sandbox. Fixtures are small —
+  these are regression baselines, not scale claims.
+- CLI end-to-end smoke on a scratch project: inspect → extract → build
+  (native `.rbxlx` and Rojo `.rbxl`) → diff clean (`instances 23→23 ·
+  remotes 4→4 · warnings 7→7 · no script changes`); `txn list` / `sync
+  status` empty-project messages correct; `doctor` honest (no provider /
+  no Studio / no publish credentials configured).
+
+### Fix — packed script sources dropped on binary→XML builds
+`binaryValueToXml` handled `String`/`SharedString` source recs but not
+`ProtectedString` — the tag `packWorkdir` stamps — so `shipdock build
+<extract-dir> -o out.rbxlx --base <binary>` silently wrote empty Sources
+for every packed script (the Rojo `.rbxl` path masked it). Added the
+`ProtectedString` case (binary→XML conversion boundary), verified all
+three output paths (native XML, native binary, Rojo) preserve sources,
+and locked it in with a regression test (binary-base extract→pack→build)
+in `cli/test/place.test.js`. The build's own round-trip verify had flagged
+the differing sources — the safety net worked; the conversion didn't.
+
+### Still unverified live (needs a real Studio + API-accessible place)
+- ProfileStore against real DataStores: live load/save, cross-server
+  steal, throttling (verified here against Mock + faithful fakes only).
+- Studio sync (D) round-trip and the bridge plugin's `forge_*` tools
+  against a running Studio (fake-adapter/harness verified only).
+- Open Cloud publish (needs credentials; not exercised).
+
+Phase 3 (A–G) is complete at 0.12.0. All Phase 1–3 work remains
+uncommitted pending explicit instruction.
+
+## 0.11.0 — 2026-12-21 — Phase 3F: ProfileStore integration
+
+ProfileStore integration: ship the production-proven MAD STUDIO ProfileStore
+(session locking, reconcile, Mock-DataStore support) vendored byte-identical
+under Apache-2.0 at pinned commit `45c9847cbcf1fc260369c50eb335aba7c35aecdd`
+(SHA-256 `ad43737203688b8e88cab34ebe8c483000c157e53bfb41e35f1b49ee89d0c95f`),
+plus ShipDock server-side glue and scaffold/audit tooling. Honest scope note:
+no live Studio/DataStores exist in this environment, so verification is the
+full lifecycle spec executed under the Luau CLI against in-memory fakes;
+the live pass is queued as Milestone G (Production Verification).
+
+### Template — `cli/templates/profilestore/`
+- `ProfileStore.luau` — **vendored upstream, unmodified** (64,654 bytes;
+  SHA-256 re-verified by test). Never edited; `UPSTREAM.md` records the pin,
+  fetch date, license pointer, and update procedure.
+- `ProfileService.luau` — ShipDock glue (server-only): fail-closed load
+  (kick, never hand out a half-loaded profile), own load deadline inside the
+  cancel condition (passing `Cancel` disables ProfileStore's internal
+  start-session timeout — the spec caught this real bug), migration +
+  reconcile + sanitize + Validate gates, draft-validate-commit `Update`
+  (mutations never touch live data until validated; mutators must not yield),
+  intent-only `TryPurchase` (server-side prices; clients never send amounts),
+  `OnSessionEnd` kick, idempotent shutdown. Studio Mock only when
+  `MockInStudio` is not false.
+- `ProfileBootstrap.server.luau` — example wiring (Players signals,
+  BindToClose, v1 template, v0→v1 migration example).
+- `ProfileService.spec.luau` — 26-check lifecycle spec (Mock load, purchase
+  atomicity/validation, autosave persistence, leave/rejoin, migration,
+  two-server polite takeover kick, outage fail-closed, shutdown) run by
+  `cli/test/profilestore.test.js` under the Luau CLI when installed
+  (`~/.local/bin/luau`), else explicit skip — never a fake pass.
+- `package.json` `files` now includes `templates/` so the published package
+  ships the template.
+
+### Tools
+- `profile_store_scaffold` (approval-gated): copies the six template files
+  byte-identical into a project; refuses overwrites without `force`;
+  rejects destinations escaping the project root.
+- `profile_store_audit`: static checks — unguarded `.Mock` (high),
+  direct `DataStoreService` bypassing session locking (medium), hardcoded
+  credentials (medium), `Data` mutations near remote handlers (low). The
+  vendored module is skipped. Lexical findings only; absence is not proof.
+
+### Security doctrine (enforced by tests + docs)
+Mock only in Studio/automated tests, never live keys; server derives keys
+from `player.UserId`; clients submit intents only, never currency/inventory
+amounts; no credentials in shipped source; session locking is **not**
+encryption or anti-exploit and is never advertised as such.
+
+## 0.10.0 — 2026-12-21 — Phase 3E: advanced project intelligence
+
+### Added — `cli/src/intel.js` + `intel_*` agent tools
+- **Function-level dependency graph**: a lexical Luau scanner (comment/
+  string masking, function-block spans, enclosing-function attribution)
+  inventories named functions per script and resolves call edges —
+  same-script calls (high confidence), cross-module calls through
+  require() bindings (medium; low + explicit caveat when the exported
+  name can't be pinned). Anonymous-handler callers roll up to their
+  script. Phantom calls inside comments/strings never appear; backtick
+  interpolation code stays visible.
+- **Impact analysis** (`intel_impact`): dependents, callers, remote
+  fire×listen counterparties, GUI referencers, and contained nodes of a
+  script / function / remote / GUI target — grouped by depth with
+  per-edge evidence (script:line + snippet) and weakest-link confidence
+  along each path. A script target includes callers of its functions.
+- **Remote map** (`intel_remote_map`): per-remote senders/listeners
+  attributed to the enclosing function and line, cross-checked against
+  index buckets; names used with no instance in the file are listed as
+  unresolved ops instead of being silently dropped.
+- **GUI map** (`intel_gui_map`): elements ↔ statically referencing
+  scripts (literal names/paths, function-attributed) plus contained
+  scripts; unreferenced elements flagged at low confidence.
+- **Dead-code candidates** (`intel_unused`): ModuleScripts with no
+  static require, local functions never referenced again in their own
+  script, unreferenced GUI elements — each with confidence and explicit
+  caveats (dynamic/asset requires, name mentions). Candidates, never
+  verdicts: absence of static evidence is not proof of deadness.
+- **Context dossiers** (`intel_context`): per-script dossier (functions,
+  requires/required-by, function-attributed remote ops, GUI refs, call
+  edges) or query-ranked dossiers over the existing context ranking.
+- Every finding is STATIC lexical evidence with per-finding confidence;
+  nothing is upgraded to runtime-confirmed. Tools are read-only.
+
+## 0.9.0 — 2026-12-21 — Phase 3D: Studio synchronization (script sources)
+
+### Added — `cli/src/sync.js` + `studio_sync_*` agent tools + `shipdock sync` CLI
+- **Bidirectional script-source sync** between a place file and live Studio
+  over the RoForge Bridge tier: three-way classification (file hash /
+  Studio hash / last-synced hash) yields push, pull, push-create,
+  pull-create, or unchanged. Divergences — both-changed, first-sync
+  differences, deleted-in-Studio, deleted-in-file — are CONFLICTS: reported
+  and refused, never auto-resolved. Resolution happens only under an
+  explicit `onConflict: file-wins | studio-wins` policy.
+- **Honest evidence model**: the file side is a static snapshot parsed from
+  disk at plan time; the Studio side is runtime-observed at snapshot time
+  via a fixed read-only bridge enumeration. Scope is script SOURCES only —
+  instance/property drift is not synced and not claimed to be.
+- **Exact-source channel**: enumeration rides `forge_run` returning a
+  single JSON string (path, class, full source per script) — `forge_read`
+  truncates at 20k chars and decorates output, so sync never trusts it for
+  bytes; enumeration entries without source text refuse loudly instead of
+  silently misclassifying.
+- **Journaled applies** (`.shipdock/sync/<place>.json`): the journal is
+  written `syncing` with the pending op list BEFORE the first transfer.
+  Pushes are sequential adapter writes after a best-effort `forge_checkpoint`;
+  pulls land as ONE Milestone-C transaction (backups, sha256 conflict
+  check, verify, rollback). A mid-push failure leaves the journal
+  `syncing`; `studio_sync_recover` re-plans from fresh snapshots and rolls
+  forward — completed transfers classify unchanged, the rest replay.
+- Tools: `studio_sync_plan` (read-only preview), `studio_sync_apply`
+  (approval-gated), `studio_sync_status` (disk-only journal view, no Studio
+  needed), `studio_sync_recover` (approval-gated). CLI: `shipdock sync
+  status [--place f]`. Bridge-only by design: the MCP tier has no
+  guaranteed script enumeration/write contract, so the tools fail with
+  explicit guidance rather than guessing.
+
+## 0.8.0 — 2026-12-21 — Phase 3C: autonomous multi-file transactions
+
+### Added — `cli/src/transactions.js` + `txn_*` agent tools + `shipdock txn` CLI
+- **Multi-file transactions**: batch related edits (place script edits,
+  extracted-workdir packs, plain file writes — across several files) into
+  ONE all-or-nothing unit via `txn_apply`. Flow: plan → preview (place ops
+  are really built to temp files and diffed; `dryRun:true` stops there) →
+  conflict check (sha256 of every target recorded at plan time, re-checked
+  before backups and again per file immediately before writing — a file
+  changed on disk mid-transaction aborts the transaction and is left
+  exactly as the outsider left it) → backups (`.shipdock/backups/<id>/`) →
+  apply → verify (written place files re-parsed + validated; new warnings
+  vs the plan-time baseline fail, same policy as task verification) →
+  commit. Any failure rolls back every touched file byte-identically.
+- **Journal + recovery**: `.shipdock/transactions/x<N>.json` is written
+  before any write and updated as the transaction proceeds. A process
+  killed mid-apply leaves status `applying`; `txn_recover` /
+  `shipdock txn recover` restores from backups (untouched files detected
+  by hash and skipped). Committed transactions undo later with
+  `txn_rollback` / `shipdock txn rollback [--force]` — refusing files
+  modified since commit unless forced. `shipdock txn list|show` inspects.
+- **Dependency planning**: ops declare `dependsOn` (paths in the same
+  transaction); application is topologically ordered, cycles and unknown
+  dependencies refuse the plan. Duplicate target paths refuse.
+- The agent prompt now steers multi-file work to `txn_apply` (single
+  `place_write_script` calls skip backups — still available, now flagged).
+
+### Fixed
+- Rollback clean-check: files created by a transaction whose current hash
+  equals the committed hash are now correctly recognised as clean to
+  delete (previously falsely reported as post-commit conflicts). Found by
+  the new transaction tests.
+
+## 0.7.0 — 2026-12-21 — Phase 3B: serializer completeness
+
+### Added — every documented binary type round-trips
+- **CFrame rotation ids (0x10/0x1e)** — new `cli/src/place/cframe.js` holds
+  the spec's 24-entry snapped-rotation table (id → Euler degrees, fitted
+  against Rojo byte-for-byte). The reader now always carries the rotation
+  matrix; the writer emits the snapped id when a matrix matches a table
+  entry (Studio's canonical form) and id 0 + matrix otherwise. Undefined
+  ids are preserved verbatim. Rojo-built `rotations.rbxl` fixture covers
+  all 24 ids.
+- **Content (0x22)** — decoded/emitted per the pooled layout (zigzag source
+  types, uri/object/external-object pools), verified byte-for-byte against
+  Rojo output and through Rojo ingest. XML forms `<uri>` / `<null>` /
+  `<Ref>` supported both ways. Internal-vs-external object distinction has
+  no XML form (single `<Ref>`); unattributable pool leftovers make the
+  chunk opaque with a warning — never dropped. New `content.rbxl` fixture.
+- **AssetContentMap (0x23)** — binary decode/encode (sequential per
+  instance, bundle-id flag + entries with base64 data) and the XML JSON
+  form. Bundle-only maps refuse XML conversion explicitly (dropped with
+  warning count) — the XML spec forbids writing them as empty.
+- **Bytecode (0x1d) pass-through** — raw bytes are retained (base64 in the
+  model) and re-emitted verbatim, never interpreted; written files carry
+  no SIGN chunk so preserved bytecode stays inert. XML form is
+  `<BinaryString>` base64. (Previously: bytes were discarded on read and
+  writes refused.)
+- **UniqueId XML form** — 16-byte hex (Random bit-rotated, Time/Index LE),
+  conversion in both directions verified against Rojo 7.8.1 with crafted
+  vectors.
+- **XML enum tokens** — numeric tokens (the XML spec's canonical form) now
+  encode as Enums; named tokens resolve through prop-name tables
+  (Material: 40 names, Shape/PartType: 3, RunContext: 3) extracted
+  empirically from Rojo 7.8.1's reflection DB. Unknown names still refuse
+  explicitly. XML `<int>` encodes Int32, except the prop literally named
+  BrickColor (0x0b). Net effect: `game2.rbxlx` → `.rbxl`, refused in 0.6.0,
+  now builds natively and re-reads equal to the Rojo binary fixture.
+
+### Changed
+- Three Phase 3A tests updated to the new (correct) behavior: snapped
+  CFrame emission in the per-type parity test, unknown-name refusal in the
+  refusals test, and the pipeline test now asserts the XML→binary build
+  succeeds. Eight new Phase 3B tests (table, fixtures, tokens, UniqueId
+  vectors, synthetic ACM/Bytecode/Content-object, Rojo oracle).
+
+### Not yet / known limits
+- Enum name tables are prop-name-keyed and partial (only Material, Shape,
+  RunContext verified). Newer Studio material names Rojo 7.8.1 rejects are
+  absent rather than guessed.
+- UniqueId Random: binary assumed i64 LE (struct-wide LE convention);
+  the XML bit-rotation mapping itself is Rojo-verified. Studio-written
+  files were not available to cross-check endianness.
+
+## 0.6.0 — 2026-12-21 — Phase 3A: native binary serializer foundation
+
+### Added — `cli/src/place/binary-write.js`
+- **Native .rbxl/.rbxm writer**: full place model → binary (header, META,
+  SSTR, INST, PROP, PRNT, END). Exact inverse of the Phase 1 reader;
+  interleaved/zigzag/Roblox-float encodings, accumulated referents with
+  remapping, service markers preserved, PRNT written in Studio's
+  depth-first post-order.
+- **Pure-JS LZ4 block encoder** (greedy hash matcher; per-chunk uncompressed
+  fallback when compression doesn't shrink) and **ZSTD encoding** via the
+  optional zstd CLI. `buildPlaceFile` gains the native path after surgery
+  and Rojo (precedence preserved); `shipdock build --compress lz4|zstd|none`.
+- **SharedString handling**: emitted as plain String by default (rbx-dom
+  rejects 0x1c SharedString Source — verified with minimal repros against
+  Rojo 7.8.1; Studio accepts String). `{ sharedStrings: "shared" }` opts
+  into the spec-exact SSTR form.
+- **Explicit refusals**: Bytecode, Content/AssetContentMap, opaque values,
+  XML enum tokens (need reflection tables), ambiguous XML `<int>`, and
+  dangling referents fail the build with every offending
+  instance+property named. Nothing is silently dropped; refused builds
+  write no file.
+
+### Fixed — binary reader Color3uint8 values
+- `Buffer.prototype.map` coerced {r,g,b} objects to 0, silently zeroing
+  Color3uint8 values since Phase 1. Found by the serializer's Rojo oracle;
+  fixed and regression-tested.
+
+### Tests
+- CLI 193 pass / 1 skipped (was 185). New: LZ4 encoder round-trips, deep-equal
+  binary fixture round-trips (game/game2/Turret/rich × lz4/none/zstd),
+  per-type parity across every supported type, shared-string modes,
+  refusal quality, pipeline integration, and a Rojo (rbx-dom) ingestion
+  oracle that parses our written .rbxm (skips when rojo is absent).
+
+## 0.5.0 — 2026-12-21 — Phase 2: project intelligence, agent depth, file-engine fidelity
+
+### Added — deep project intelligence (`cli/src/place/index.js`)
+- **Relationship graph**: requires (incl. `local RS = game:GetService(...); require(RS.Mod)`),
+  code-creates, remote ops (FireServer/InvokeServer/OnServerEvent/dotted chains/variable
+  aliases), containment — every edge carries `evidence: "static"` + a confidence
+  (`static-literal` vs `static-heuristic`). Nothing is ever upgraded to
+  "runtime-confirmed" from static analysis.
+- **Remote cross-linking**: client fires ↔ server handlers, invoke pairs, Bindable
+  buckets; warnings for dangling remotes (fired, no handler), RemoteFunctions with no
+  `OnServerInvoke` (deadlock), client-side DataStore access, code-created duplicates of
+  existing instances, missing `WaitForChild` targets (code-created ones noted, not
+  false-warned), duplicate names. Signal/property chains (`LocalPlayer`, `PlayerAdded`)
+  are not false-warned.
+- **UI hierarchy**: per-GUI-root entries (buttons/labels, scripts inside by full path).
+- **Game systems**: heuristic grouping (union-find over relationships + shared name
+  tokens, document-frequency filtered so service names don't collapse everything).
+- **Context queries** (`place_query_context`, `shipdock context`): rank scripts/remotes/UI
+  for a request with dependency closure (requires, required-by, same-remote peers,
+  services, DataStores) and suggested first reads.
+
+### Added — file engine (`cli/src/place/binary.js`, `build.js`, NEW `merge.js`)
+- **ZSTD decode via optional `zstd` CLI** (`SHIPDOCK_ZSTD_BIN` override): Node 20 ships no
+  zstd in `node:zlib` and a pure-JS decoder is 1k+ risky lines, so ShipDock follows the
+  existing rojo/luau-analyze precedent — zero-dep core, external binary when present,
+  honest inventory + guidance when absent. Verified live: a real zstd-compressed `.rbxl`
+  decodes identically to its LZ4 twin; with the binary hidden it refuses with exit 2.
+- **Spec-exact binary→XML property conversion**: CoordinateFrame children, UDim/UDim2,
+  Rect2D, sequences, Color3uint8 packing, Font, OptionalCFrame, PhysicalProperties…
+  Rotation-id CFrames / UniqueId are dropped with a counted warning — never guessed.
+- **Model merging** (`place_merge`, `shipdock merge`): merge `.rbxmx`/`.rbxm` into a place
+  under a container path; clash policies error/suffix/replace; missing containers created
+  as Folders and reported; cloned referents renumbered (no collisions).
+
+### Added — quality gates & tasks (`lintPlaceFile`, `cli/src/tasks.js`)
+- **`shipdock lint` / `place_lint`**: structural validation + intelligence warnings +
+  real luau-analyze over extracted sources when installed; always lists what remains
+  unverified (runtime behavior, visuals).
+- **Task warning-regression gate**: baselines snapshot warnings; verification FAILs on
+  any NEW warning. New `task_plan` (context-seeded checklist), `task_resume`
+  (interrupt recovery), `task_report` (final changed/passed/unresolved report).
+- **Agent loop**: identical failing tool calls are detected and the result tells the
+  model to change approach instead of repeating; system prompt now routes through
+  `place_query_context` before edits and requires `place_lint` evidence.
+- **Runtime overlay** (`place_import_runtime`): live Studio GUI observations (via
+  `forge_run`) merge into the file index — UI entries become runtime-confirmed,
+  script/remote facts stay static. `physics_audit` file-side BasePart census.
+- `validateModel` now rejects scripts placed directly under the DataModel.
+
+Tests: CLI 185 pass / 1 skipped (was 175). New fixtures `game2.rbxl(x)` (shop/inventory/
+trade systems with planted dangling remote, client DataStore, code-created duplicates)
+and `Turret.rbxm(x)`.
+
+## 0.4.0 — 2026-12-21 — ShipDock: place engine + tasks + Open Cloud publishing
+
+The RoForge → ShipDock transformation (see `docs/SHIPDOCK_AUDIT.md` for the
+full KEEP/IMPROVE/REPLACE/BUILD/REMOVE audit). RoForge remains a working
+alias (`roforge` command, `forge_*` tools, `~/.roforge` config).
+
+### Added — local place engine (`cli/src/place/`)
+- **XML places/models** (`.rbxlx`/`.rbxmx`): full parse + serialize with
+  byte-for-byte preservation of untouched properties; CDATA script sources.
+- **Binary places/models** (`.rbxl`/`.rbxm`): LZ4/uncompressed chunk decode
+  (META/SSTR/INST/PROP/PRNT), 20+ property types, hierarchy rebuild;
+  script `Source` editing via PROP-chunk surgery, verified by re-parse.
+  ZSTD chunks (Studio's current default) → header/chunk inventory +
+  conversion guidance, never a fake decode.
+- **Project index**: scripts w/ hashes, require-graph resolution, remote
+  cross-references, DataStores, duplicate-sibling/placement warnings.
+- **Extract/pack**: place ⇄ editable workdir (`.server.lua`, `.lua`,
+  `.shipdock.json`, `.instance.json`); pack preserves untouched content
+  verbatim, never deletes silently (`--prune` to opt in).
+- **Build pipeline**: validate → serialize → re-parse verify; `.rbxl` via
+  surgery or `rojo build` when a project is present.
+- **CLI**: `shipdock inspect|extract|build|diff|doctor|publish|tasks`;
+  TUI slash `/place`, `/doctor`, `/tasks`; `shipdock` bin alias.
+
+### Added — agent
+- Tools: `place_inspect`, `place_tree`, `place_read`, `place_write_script`,
+  `place_diff`, `publish_place`, `task_create/update/verify/list`.
+- System prompt now follows plan→inspect→checkpoint→edit→verify;
+  iteration cap default 12 → 30.
+- Plugin: `forge_output` — recent Studio Output lines (new `OutputLog.lua`
+  LogService buffer) for runtime verification evidence.
+
+### Added — publishing
+- Roblox Open Cloud place publishing (`publish_place` tool,
+  `shipdock publish`): `ROBLOX_OPEN_CLOUD_API_KEY` / `ROBLOX_UNIVERSE_ID` /
+  `ROBLOX_PLACE_ID`, `Published`/`Saved` versions of `.rbxl`/`.rbxlx`.
+  Complements the existing ShipDock Cloud platform tools.
+
+### Changed
+- Product rebranded ShipDock; config dir `~/.shipdock` for new installs
+  (legacy `~/.roforge/config.json` honored); `SHIPDOCK_CONFIG_DIR` env.
+- `shipdock_*` platform tools documented as **ShipDock Cloud** to
+  distinguish from the local product of the same name.
+
+### Tests
+- 15 new place-engine/task/publish tests (real Rojo fixtures); CLI suite
+  160 → 175 pass. Plugin rebuilt (`RoForgeBridge.rbxm`) and revalidated:
+  tools battery now 35 calls incl. `forge_output`, smoke/PNG/DEFLATE/Pro
+  validators green, `luau-analyze` syntax gate clean.
 
 ## 0.3.25 — 2026-10-14
 

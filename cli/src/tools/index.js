@@ -8,6 +8,12 @@ import { projectTools } from "./project.js";
 import { bridgeTools, mcpToolsFromList, mcpCaptureNames } from "./studio.js";
 import { skillTools } from "./skills.js";
 import { shipdockTools, hasShipdockConfig } from "./shipdock.js";
+import { placeTools, taskTools } from "./place.js";
+import { transactionTools } from "./transactions.js";
+import { syncTools } from "./sync.js";
+import { intelTools } from "./intel.js";
+import { profileStoreTools } from "./profilestore.js";
+import { contextTools } from "./context.js";
 import { McpClient } from "../mcp.js";
 import { loadPlugins, DEFAULT_ALLOWED_COMMANDS } from "../plugins.js";
 import { configDir } from "../config.js";
@@ -26,6 +32,13 @@ export async function buildTools({ cfg, cwd, bridgeServer, luauAnalyzePath }) {
   add(webTools());
   add(robloxTools());
   add(projectTools({ cwd, luauAnalyzePath }));
+  add(placeTools({ cwd }));
+  add(taskTools({ cwd }));
+  add(transactionTools({ cwd }));
+  add(syncTools({ cwd, bridgeServer }));
+  add(intelTools({ cwd }));
+  add(profileStoreTools({ cwd }));
+  add(contextTools({ cwd }));
   add(skillTools());
   if (bridgeServer) add(bridgeTools(bridgeServer));
   if (hasShipdockConfig(cfg)) add(shipdockTools());
@@ -78,6 +91,3 @@ export async function buildTools({ cfg, cwd, bridgeServer, luauAnalyzePath }) {
   };
 }
 
-export function listToolNames(tools) {
-  return tools.map((t) => t.name);
-}

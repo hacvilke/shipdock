@@ -32,7 +32,7 @@ test("scaffold obby: scene JSON is valid and complete", () => {
   assert.ok(names.has("ShopKiosk"));
 });
 
-test("scaffold obby: every script compiles with luau-compile", () => {
+test("scaffold obby: every script compiles with luau-compile", (t) => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(here, "../../../bin/luau-compile"),
@@ -40,8 +40,9 @@ test("scaffold obby: every script compiles with luau-compile", () => {
   ];
   const luau = candidates.find((c) => fs.existsSync(c));
   if (!luau) {
-    test.skip?.call?.(null);
-    console.log("  (luau-compile not found — syntax check skipped)");
+    // Proper context skip: the previous test.skip?.call?.(null) hack
+    // registered a phantom extra test nondeterministically (±1 totals).
+    t.skip("luau-compile not found — syntax check skipped");
     return;
   }
   assert.ok(scripts.length >= 4, "scaffold ships its scripts");

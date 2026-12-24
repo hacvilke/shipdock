@@ -1,5 +1,8 @@
-// shipdock — lets the agent drive ShipDock, the build + test + publish platform
-// for this workspace's Roblox game, using a persistent machine credential token.
+// shipdock (Cloud platform) — lets the agent drive the ShipDock build + test +
+// publish platform for this workspace's Roblox game, using a persistent machine
+// credential token. NOTE the naming: ShipDock is now ALSO this local product's
+// name; these shipdock_* tools are the hosted-platform surface (cloud builds),
+// while place_*/project_* tools are the local engine. Both ship together.
 // Runs locally (no Studio bridge needed); talks to the ShipDock API over HTTP.
 //
 // Config (env vars, read into cfg by config.js):

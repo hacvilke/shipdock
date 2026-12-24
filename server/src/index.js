@@ -46,7 +46,19 @@ async function handler(req, res) {
 
     if (req.method === "POST" && pathname === "/v1/auth/login") {
       const body = await readJsonBody(req, config.maxBodyBytes);
-      const out = login(body.username, body.password);
+      // A-06: throttle login attempts per source IP and per username —
+      // previously unlimited (0 of 27 probed guesses throttled), allowing
+      // online password guessing at full speed.
+      const ip = req.socket?.remoteAddress || "unknown";
+      const uname = String(body.username || "").toLowerCase();
+      for (const key of [`login-ip:${ip}`, `login-user:${uname}`]) {
+        const lrl = checkRate(key, config.rateLoginPerMin);
+        if (!lrl.allowed) {
+          res.setHeader("retry-after", String(lrl.retryAfterSec));
+          return json(res, 429, { error: "Too many login attempts — try again later", code: "RATE_LIMITED", retryAfterSec: lrl.retryAfterSec });
+        }
+      }
+      const out = await login(body.username, body.password);
       console.log(`[auth] login ok user=${out.username}`);
       return json(res, 200, out);
     }

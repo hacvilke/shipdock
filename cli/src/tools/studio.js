@@ -34,6 +34,7 @@ const BRIDGE_TOOL_NAMES = [
   "forge_cloud_snapshot",
   "forge_cloud_restore",
   "forge_team_share",
+  "forge_output",
 ];
 
 const BRIDGE_DESCRIPTIONS = {
@@ -67,6 +68,7 @@ const BRIDGE_DESCRIPTIONS = {
   forge_cloud_snapshot: "PRO: save a named snapshot of a place subtree (default: workspace) to the Pro store for later restore. Needs the Pro module installed and the Pro pass.",
   forge_cloud_restore: "PRO: restore a named Pro snapshot into the place (default under workspace). Destructive: rebuilds the instance tree. Needs the Pro module installed and the Pro pass.",
   forge_team_share: "PRO: publish a reference (place id, checkpoint label, or note) to the shared team workspace visible to teammates in the place. Destructive: writes the shared store. Needs the Pro module installed and the Pro pass.",
+  forge_output: "Read recent Roblox Studio Output log lines (the plugin buffers LogService messages). Use after running/testing code in Studio to see real errors and prints — verification evidence, not generated-code confidence.",
 };
 
 const BRIDGE_SCHEMAS = {
@@ -261,6 +263,14 @@ const BRIDGE_SCHEMAS = {
     required: ["label", "ref"],
     additionalProperties: false,
   },
+  forge_output: {
+    type: "object",
+    properties: {
+      limit: { type: "integer", description: "Max lines to return, most recent last. 1-200, default 50." },
+      errors_only: { type: "boolean", description: "Only warning/error lines" },
+    },
+    additionalProperties: false,
+  },
 };
 
 // Tools that modify the DataModel — gated by the approval prompt.
@@ -288,7 +298,9 @@ export function bridgeTools(bridgeServer) {
     // Returns a plain string, or {text, image:{base64, mediaType}} when the
     // tool produced an image (forge_viewport).
     execute: async (args) => {
-      const out = await bridgeServer.submit(name, args, { timeoutMs: 60000 });
+      // F-02: honor the server's configured job timeout (was hardcoded
+      // 60000 — a 400ms-configured server still waited a full minute).
+      const out = await bridgeServer.submit(name, args, { timeoutMs: bridgeServer.jobTimeoutMs });
       if (!out.ok) return `ERROR: ${out.error}`;
       const r = out.result;
       if (r && typeof r === "object") {

@@ -1,0 +1,193 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="ModuleScript" referent="1">
+      <Properties>
+        <string name="Name">InventoryModule</string>
+        <string name="Source"><![CDATA[local M = {}
+M.Items = {}
+function M:Add(player, itemId) M.Items[player] = M.Items[player] or {} table.insert(M.Items[player], itemId) end
+function M:Count(player) return M.Items[player] and #M.Items[player] or 0 end
+return M
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">Remotes</string>
+      </Properties>
+      <Item class="RemoteFunction" referent="3">
+        <Properties>
+          <string name="Name">InventorySync</string>
+        </Properties>
+      </Item>
+      <Item class="RemoteEvent" referent="4">
+        <Properties>
+          <string name="Name">LegacyPing</string>
+        </Properties>
+      </Item>
+      <Item class="RemoteEvent" referent="5">
+        <Properties>
+          <string name="Name">ShopBuy</string>
+        </Properties>
+      </Item>
+      <Item class="RemoteEvent" referent="6">
+        <Properties>
+          <string name="Name">TradePropose</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="7">
+      <Properties>
+        <string name="Name">ShopModule</string>
+        <string name="Source"><![CDATA[local Remotes = game:GetService("ReplicatedStorage"):WaitForChild("Remotes")
+local Inv = require(game:GetService("ReplicatedStorage").InventoryModule)
+local Shop = { Prices = { sword = 100, shield = 150 } }
+function Shop:Buy(player, itemId)
+	local price = Shop.Prices[itemId]
+	if not price then return false end
+	Inv:Add(player, itemId)
+	Remotes.InventorySync:InvokeClient(player, Inv:Count(player))
+	return true
+end
+return Shop
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="8">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="9">
+      <Properties>
+        <string name="Name">InventoryServer</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[local sync = game:GetService("ReplicatedStorage").Remotes.InventorySync
+sync.OnServerInvoke = function(player)
+	local Inv = require(game:GetService("ReplicatedStorage").InventoryModule)
+	return Inv:Count(player)
+end
+local refresh = Instance.new("BindableEvent")
+refresh.Name = "InventoryRefresh"
+refresh.Parent = game:GetService("ReplicatedStorage")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="10">
+      <Properties>
+        <string name="Name">ShopServer</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[local RS = game:GetService("ReplicatedStorage")
+local remotes = RS:WaitForChild("Remotes")
+local Shop = require(RS.ShopModule)
+local ds = game:GetService("DataStoreService"):GetDataStore("ShopSave_v2")
+remotes.ShopBuy.OnServerEvent:Connect(function(player, itemId)
+	if Shop:Buy(player, itemId) then
+		remotes.ShopBuy:FireClient(player, itemId, "ok")
+	end
+end)
+game:GetService("Players").PlayerAdded:Connect(function() end)
+print(ds ~= nil)
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="11">
+      <Properties>
+        <string name="Name">TradeServer</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[local propose = game:GetService("ReplicatedStorage").Remotes.TradePropose
+propose.OnServerEvent:Connect(function(player, target)
+	print(player.Name, "proposes trade to", target.Name)
+end)
+local dupe = game:GetService("ReplicatedStorage"):WaitForChild("Remotes")
+local again = Instance.new("RemoteEvent")
+again.Name = "ShopBuy"
+again.Parent = dupe
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterGui" referent="12">
+    <Properties>
+      <string name="Name">StarterGui</string>
+    </Properties>
+    <Item class="ScreenGui" referent="13">
+      <Properties>
+        <string name="Name">ShopGui</string>
+      </Properties>
+      <Item class="TextButton" referent="14">
+        <Properties>
+          <string name="Name">BuyButton</string>
+        </Properties>
+      </Item>
+      <Item class="TextLabel" referent="15">
+        <Properties>
+          <string name="Name">ItemLabel</string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="16">
+        <Properties>
+          <string name="Name">ShopClient</string>
+          <string name="Source"><![CDATA[local player = game:GetService("Players").LocalPlayer
+local remotes = game:GetService("ReplicatedStorage"):WaitForChild("Remotes")
+local buy = remotes:WaitForChild("ShopBuy")
+local gui = script.Parent
+gui.BuyButton.MouseButton1Click:Connect(function()
+	buy:FireServer("sword")
+end)
+buy.OnClientEvent:Connect(function(itemId, msg)
+	gui.ItemLabel.Text = itemId .. ":" .. msg
+end --[[ gui needs InventorySync invoke test ]] )
+local count = remotes.InventorySync:InvokeServer()
+print(player.Name, count)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="17">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="18">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="19">
+        <Properties>
+          <string name="Name">BadClient</string>
+          <string name="Source"><![CDATA[local ds = game:GetService("DataStoreService"):GetDataStore("ClientBad")
+local missing = game:GetService("ReplicatedStorage"):WaitForChild("DoesNotExist")
+local ping = game:GetService("ReplicatedStorage").Remotes.LegacyPing
+ping:FireServer()
+print(ds, missing)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="20">
+        <Properties>
+          <string name="Name">InventoryClient</string>
+          <string name="Source"><![CDATA[local refresh = game:GetService("ReplicatedStorage"):WaitForChild("InventoryRefresh")
+refresh.Event:Connect(function(count)
+	print("inventory count", count)
+end)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="21">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Part" referent="22">
+      <Properties>
+        <string name="Name">SpawnPart</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

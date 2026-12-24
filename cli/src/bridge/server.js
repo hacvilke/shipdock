@@ -109,16 +109,25 @@ export class BridgeServer {
         let body = {};
         const chunks = [];
         let size = 0;
+        let overflow = false;
         req.on("data", (c) => {
           size += c.length;
           // 16MB cap: a 1024x576 viewport PNG is ~3MB in base64 inside JSON.
           if (size < 16 * 1024 * 1024) chunks.push(c);
+          else overflow = true;
         });
         req.on("end", () => {
-          try {
-            body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
-          } catch {
-            body = { error: "bad json" };
+          if (overflow) {
+            // A-08: say so explicitly — truncated JSON otherwise surfaced
+            // as a misleading "bad json" far from the real cause. The
+            // request is fully drained first so the connection stays sane.
+            body = { error: "studio result too large (>16MiB bridge cap) — refusing truncated payload; shrink or split the result" };
+          } else {
+            try {
+              body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+            } catch {
+              body = { error: "bad json" };
+            }
           }
           clearTimeout(job.timer);
           const out = body.error ? { ok: false, error: body.error } : { ok: true, result: body.result ?? "" };
@@ -139,11 +148,18 @@ export class BridgeServer {
         let body = {};
         const chunks = [];
         let size = 0;
+        let overflow = false;
         req.on("data", (c) => {
           size += c.length;
           if (size < 1024 * 1024) chunks.push(c);
+          else overflow = true;
         });
         req.on("end", () => {
+          // A-08: explicit 413 instead of silently dropping tail chunks
+          // (which surfaced later as a baffling "missing tool").
+          if (overflow) {
+            return json(res, 413, { error: "request body too large (>1MiB bridge enqueue cap)", code: "TOO_LARGE" });
+          }
           try {
             body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
           } catch {

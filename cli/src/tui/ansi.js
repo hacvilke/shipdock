@@ -20,7 +20,6 @@ export const gray = c(90);
 export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "", "⠼", "⠴", "", "", "⠇", "⠏"];
 
 export const CLEAR_LINE = "\x1b[2K";
-export const MOVE_UP = (n) => `\x1b[${n}A`;
 export const COLUMNS = () => (typeof process.stdout.columns === "number" ? process.stdout.columns : 80);
 
 // Wrap plain text to terminal width (word-aware).

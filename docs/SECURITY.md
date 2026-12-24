@@ -31,6 +31,21 @@ RoForge backend — never a third party.
   headers are never rendered into error text.
 - No key material in URLs, query strings, or logs.
 
+## Key custody details (CLI)
+
+- The CLI keeps secrets in a dedicated vault (`<configDir>/credentials.json`,
+  namespaces `ai`/`roblox`/`generic`) — plain JSON at 0600 (labelled PLAINTEXT
+  everywhere it is written or reported) or encrypted at rest with scrypt +
+  AES-256-GCM under a user passphrase (`SHIPDOCK_VAULT_PASSPHRASE` or an
+  interactive prompt). No default passphrase exists, and a locked vault never
+  silently falls back to plaintext.
+- Resolution is env > vault > legacy `config.json` field; `shipdock
+  credentials migrate` moves legacy plaintext keys into the vault and scrubs
+  `config.json`. Values are never printed (listings show names/sources only),
+  never sent to the model, and agent tools have no vault access.
+- Open Cloud publishing sends the Roblox key only as the `x-api-key` header
+  to `apis.roblox.com` and redacts it from any server-supplied error text.
+
 ## Backend hardening
 
 - **Auth**: `Authorization: Bearer <token>` on all `/v1` endpoints except login.

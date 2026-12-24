@@ -340,6 +340,10 @@ export function validateManifest(obj, allowedCommands = ALLOWED_COMMANDS) {
       inputSchema: t.input_schema,
       action: av.value,
       requiresApproval: destructive,
+      // A-07: plugin mutations "always require approval" (module header) —
+      // alwaysConfirm makes toolrun classify them destructive so yolo /
+      // remembered / headless auto-approve can never silently run them.
+      alwaysConfirm: destructive,
     });
   }
   return { ok: true, manifest: { name: name.value, version: obj.version, description: desc.value, tools } };
@@ -424,6 +428,17 @@ export function pluginToolExecutor(plugin, tool) {
         return capText(text, a.outputMax, "plugin output");
       }
       if (a.kind === "command") {
+        // A-07: a model value filling an ENTIRE argv slot must not become
+        // a new option (--flag injection). Values embedded after a
+        // literal prefix (e.g. --opt={{v}}) cannot change argv structure.
+        for (const el of a.args) {
+          const bare = /^\s*{{\s*([a-zA-Z0-9_][a-zA-Z0-9_-]*)\s*}}\s*$/.exec(el);
+          if (!bare) continue;
+          const v = args[bare[1]];
+          if (typeof v === "string" && v.startsWith("-")) {
+            return `ERROR: argument "${bare[1]}" must not look like a command-line option (starts with "-") in a plugin command slot`;
+          }
+        }
         const out = await new Promise((resolve, reject) => {
           execFile(a.command, a.args.map((t) => fillTemplateRaw(t, args)), {
             timeout: 30000,
@@ -524,6 +539,7 @@ export function loadPlugins({ cwd, configDirBase, allowedCommands = ALLOWED_COMM
           tier: "plugin",
           plugin: m.name,
           requiresApproval: t.requiresApproval,
+          alwaysConfirm: t.alwaysConfirm === true,
           execute: pluginToolExecutor(m, t),
         });
       }

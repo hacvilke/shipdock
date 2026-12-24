@@ -56,34 +56,6 @@ export function parseSSEStream(text) {
   return events;
 }
 
-export class HttpError extends Error {
-  constructor(message, status, code) {
-    super(message);
-    this.status = status || 500;
-    this.code = code || "HTTP_ERROR";
-  }
-}
-
-export async function fetchJson(url, opts = {}) {
-  const res = await fetch(url, {
-    ...opts,
-    headers: { "content-type": "application/json", ...opts.headers },
-    signal: opts.signal ?? AbortSignal.timeout(opts.timeoutMs ?? 30000),
-  });
-  const text = await res.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    /* not json */
-  }
-  if (!res.ok) {
-    const msg = (json && (json.error && (typeof json.error === "string" ? json.error : json.error.message))) || text.slice(0, 300);
-    throw new HttpError(`HTTP ${res.status}: ${msg}`, res.status, (json && json.code) || "HTTP_ERROR");
-  }
-  return json ?? text;
-}
-
 export function truncate(s, n) {
   s = String(s ?? "");
   return s.length > n ? s.slice(0, n) + `\n... [truncated ${s.length - n} chars]` : s;

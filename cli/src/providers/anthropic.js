@@ -1,8 +1,19 @@
 // Anthropic Messages API — streaming (SSE) with tool use.
 // The API key goes directly to api.anthropic.com (or cfg.anthropicBaseUrl).
 import { createSSE } from "../util.js";
+import { ProviderError, ERROR_KINDS, classifyHttpError, missingKeyError } from "./errors.js";
 
-export class ProviderError extends Error {}
+// Re-exported for compatibility: earlier modules imported ProviderError
+// from here. New code should import it from ./errors.js.
+export { ProviderError };
+
+export const CAPABILITIES = {
+  streaming: true,
+  toolCalling: true,
+  modelDiscovery: true,
+  usageReporting: "provider",
+  visionInput: true,
+};
 
 /**
  * cfg: resolved config
@@ -12,7 +23,15 @@ export class ProviderError extends Error {}
  */
 export async function chatStream(cfg, params, events = {}) {
   const key = cfg.anthropicKey;
-  if (!key) throw new ProviderError("No Anthropic API key. Run `roforge login` or set ANTHROPIC_API_KEY.");
+  if (!key) {
+    throw missingKeyError({ label: "Anthropic", providerId: "anthropic", model: params.model, envVar: "ANTHROPIC_API_KEY", loginProvider: "anthropic" });
+  }
+  if (!params.model) {
+    throw new ProviderError(
+      "No model configured for Anthropic. Set one with /model anthropic:<model-id> (discover live ids: shipdock providers --models anthropic).",
+      { kind: ERROR_KINDS.CONFIG, retryable: false, providerId: "anthropic", model: params.model }
+    );
+  }
   const body = {
     model: params.model,
     max_tokens: params.maxTokens || cfg.maxTokens || 8000,
@@ -24,7 +43,7 @@ export async function chatStream(cfg, params, events = {}) {
 
   let res;
   try {
-    res = await fetch(`${cfg.anthropicBaseUrl}/v1/messages`, {
+    res = await (params.fetchImpl || cfg.fetchImpl || fetch)(`${cfg.anthropicBaseUrl}/v1/messages`, {
       method: "POST",
       headers: {
         "x-api-key": key,
@@ -36,12 +55,27 @@ export async function chatStream(cfg, params, events = {}) {
       signal: params.signal,
     });
   } catch (e) {
-    throw new ProviderError(`network error calling Anthropic: ${e.cause?.code || e.message}`);
+    if (params.signal?.aborted) {
+      throw new ProviderError("aborted", { kind: ERROR_KINDS.ABORTED, providerId: 'anthropic', model: params.model });
+    }
+    throw new ProviderError(`network error calling Anthropic: ${"${e.cause?.code || e.message}"}`, {
+      kind: ERROR_KINDS.NETWORK,
+      retryable: true,
+      providerId: 'anthropic',
+      model: params.model,
+    });
   }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new ProviderError(`Anthropic HTTP ${res.status}: ${text.slice(0, 400)}`);
+    throw classifyHttpError({
+      label: "Anthropic",
+      providerId: "anthropic",
+      model: params.model,
+      status: res.status,
+      bodyText: text,
+      retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
+    });
   }
 
   let text = "";
@@ -105,6 +139,42 @@ export async function chatStream(cfg, params, events = {}) {
   sse.end();
 
   return { text, toolCalls, stopReason, usage };
+}
+
+// GET /v1/models → [{ id, label }]. String ids only; display_name when present.
+export async function listModels(cfg, { fetchImpl = fetch } = {}) {
+  const key = cfg.anthropicKey || "";
+  if (!key) {
+    throw missingKeyError({ label: "Anthropic", providerId: "anthropic", model: null, envVar: "ANTHROPIC_API_KEY", loginProvider: "anthropic" });
+  }
+  const base = String(cfg.anthropicBaseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
+  const doFetch = fetchImpl || cfg.fetchImpl || fetch;
+  let res;
+  try {
+    res = await doFetch(`${base}/v1/models`, {
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", accept: "application/json" },
+    });
+  } catch (e) {
+    throw new ProviderError(`network error listing Anthropic models: ${e.cause?.code || e.message}`, {
+      kind: ERROR_KINDS.NETWORK,
+      retryable: true,
+      providerId: "anthropic",
+    });
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw classifyHttpError({ label: "Anthropic", providerId: "anthropic", model: null, status: res.status, bodyText: text });
+  }
+  const data = await res.json().catch(() => null);
+  const entries = data && Array.isArray(data.data) ? data.data : [];
+  return entries
+    .filter((entry) => entry && typeof entry.id === "string" && entry.id)
+    .map((entry) => {
+      const model = { id: entry.id, label: entry.display_name || entry.id };
+      const contextLength = entry.max_input_tokens ?? entry.context_length ?? null;
+      if (typeof contextLength === "number" && contextLength > 0) model.contextLength = contextLength;
+      return model;
+    });
 }
 
 // Internal history → Anthropic messages.
