@@ -30,14 +30,14 @@ test("install: pluginsDir — macOS + Linux (XDG) + fallback", () => {
 test("install: findPluginSource resolves the bundled rbxm (npm layout or clone)", () => {
   const src = findPluginSource("bridge");
   assert.ok(src, "bridge rbxm found");
-  assert.ok(src.endsWith("RoForgeBridge.rbxm"));
+  assert.ok(src.endsWith("ShipDockBridge.rbxm"));
   const src2 = findPluginSource("client");
-  assert.ok(src2 && src2.endsWith("RoForge.rbxm"));
+  assert.ok(src2 && src2.endsWith("ShipDock.rbxm"));
   assert.equal(findPluginSource("nope"), null);
 });
 
 test("install: installPlugin copies into the target dir", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-install-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-install-"));
   try {
     const { src, dest } = installPlugin("bridge", { destDir: tmp });
     assert.ok(fs.existsSync(src), "source exists");
@@ -50,13 +50,13 @@ test("install: installPlugin copies into the target dir", () => {
 });
 
 test("install: destName overrides the installed filename (.rbxm appended)", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-install-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-install-"));
   try {
-    const { dest } = installPlugin("bridge", { destDir: tmp, destName: "RoForgeB2" });
-    assert.equal(path.basename(dest), "RoForgeB2.rbxm");
+    const { dest } = installPlugin("bridge", { destDir: tmp, destName: "ShipDockB2" });
+    assert.equal(path.basename(dest), "ShipDockB2.rbxm");
     assert.ok(fs.existsSync(dest));
-    const { dest: d2 } = installPlugin("client", { destDir: tmp, destName: "RoForgeC2.rbxm" });
-    assert.equal(path.basename(d2), "RoForgeC2.rbxm", "explicit extension kept");
+    const { dest: d2 } = installPlugin("client", { destDir: tmp, destName: "ShipDockC2.rbxm" });
+    assert.equal(path.basename(d2), "ShipDockC2.rbxm", "explicit extension kept");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -89,7 +89,7 @@ test("tui: waiting-for-Studio status line shows the token + install hint", () =>
   const ui = new TUI(session, { out: { write: () => {} } });
   const text = ui._studioStatusText();
   assert.match(text, /abc123/, "token visible");
-  assert.match(text, /roforge install-plugin/, "install hint visible");
+  assert.match(text, /shipdock install-plugin/, "install hint visible");
 });
 
 test("tui: connected status line has no token", () => {

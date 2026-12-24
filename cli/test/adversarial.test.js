@@ -29,7 +29,7 @@ import { buildTools } from "../src/tools/index.js";
 import { runAgent } from "../src/agent.js";
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "roforge.js");
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "shipdock.js");
 
 function tmpDir(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));

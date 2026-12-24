@@ -14,7 +14,7 @@ description: Persist player progress with DataStoreService — loading, saving, 
 ## The pattern (pcall + retry + fallback — the scaffold's ObbyData does exactly this)
 ```lua
 local DSS = game:GetService("DataStoreService")
-local store = DSS:GetDataStore("RoForgeObby_v1") -- version your store name; changing it = fresh data
+local store = DSS:GetDataStore("ShipDockObby_v1") -- version your store name; changing it = fresh data
 
 local function load(player)
     local key = "player_" .. player.UserId
@@ -45,7 +45,7 @@ end)
 
 ## Rules
 - NEVER call GetAsync/SetAsync without pcall — network hiccups WILL happen.
-- Version the store name (`RoForgeObby_v1`). When you change the data shape, bump to `_v2`
+- Version the store name (`ShipDockObby_v1`). When you change the data shape, bump to `_v2`
   and either migrate or start fresh — never silently break old saves.
 - Load BEFORE gameplay starts (CharacterAdded / PlayerAdded early), save on
   PlayerRemoving + BindToClose, and periodically for big sessions (every ~30s or on

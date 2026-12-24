@@ -1,5 +1,5 @@
 {
-  "name": "RoForgeBridge",
+  "name": "ShipDockBridge",
   "tree": {
     "$path": "src/Root"
   }

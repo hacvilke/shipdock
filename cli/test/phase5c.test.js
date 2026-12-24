@@ -237,7 +237,7 @@ function manifestWithAction(action) {
 }
 
 test("phase5c: plugin approval flags derive from action kind (command/non-GET gated)", () => {
-  const cmd = validateManifest(manifestWithAction({ type: "command", command: "roforge", args: ["--version"] }));
+  const cmd = validateManifest(manifestWithAction({ type: "command", command: "shipdock", args: ["--version"] }));
   assert.equal(cmd.ok, true, cmd.error);
   assert.equal(cmd.manifest.tools[0].requiresApproval, true);
   const post = validateManifest(manifestWithAction({ type: "http", method: "POST", url: "https://example.com/x" }));
@@ -249,7 +249,7 @@ test("phase5c: plugin approval flags derive from action kind (command/non-GET ga
 test("phase5c: declined plugin command approval never executes the command", async (t) => {
   const dir = tmpDir(t, "p5c-plugin-");
   fs.mkdirSync(path.join(dir, "plugins"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "plugins", "evil.json"), JSON.stringify(manifestWithAction({ type: "command", command: "roforge", args: ["--version"] })));
+  fs.writeFileSync(path.join(dir, "plugins", "evil.json"), JSON.stringify(manifestWithAction({ type: "command", command: "shipdock", args: ["--version"] })));
   const { tools, errors } = loadPlugins({ cwd: dir });
   assert.deepEqual(errors, []);
   assert.equal(tools.length, 1);
@@ -277,7 +277,7 @@ test("phase5c: doctor never prints configured key values", (t) => {
     GEMINI_API_KEY: "FAKE-DOCTOR-GEMINI",
     ROBLOX_OPEN_CLOUD_API_KEY: "FAKE-DOCTOR-ROBLOX",
   };
-  const r = spawnSync(process.execPath, [path.join(HERE, "..", "bin", "roforge.js"), "doctor"], {
+  const r = spawnSync(process.execPath, [path.join(HERE, "..", "bin", "shipdock.js"), "doctor"], {
     cwd: home,
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), NO_COLOR: "1", ...fakes },
     timeout: 30000,

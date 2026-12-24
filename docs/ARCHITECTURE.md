@@ -1,4 +1,4 @@
-# RoForge Architecture
+# ShipDock Architecture
 
 ## The one rule
 
@@ -11,7 +11,7 @@ or error strings. Everything else stays local too.
 ```
 ┌──────────────────────────────── your machine ───────────────────────────────┐
 │                                                                             │
-│  roforge CLI/TUI (Node, zero deps)                                          │
+│  shipdock CLI/TUI (Node, zero deps)                                          │
 │  ┌───────────────────────────────────────────────────────────────────────┐  │
 │  │  session.js ── agent loop (agent.js)                                  │  │
 │  │     │   streaming (SSE) via providers/                                │  │
@@ -97,7 +97,7 @@ SSRF-guarded (DNS pre-check + per-redirect re-check; private ranges blocked).
 
 ## ShipDock addendum (0.4.0)
 
-ShipDock is RoForge evolved (same local engine; `roforge` alias retained).
+ShipDock is ShipDock evolved (same local engine; `shipdock` alias retained).
 See `docs/SHIPDOCK_AUDIT.md` (KEEP/IMPROVE/REPLACE/BUILD/REMOVE) and
 `docs/SHIPDOCK.md` (formats, limits, workflow). New core in `cli/src/place/`:
 

@@ -5,8 +5,6 @@
 -- All four are SIBLING modules (children of the Bridge module).
 local Viewport = require(script.Parent.Viewport)
 local LocalTools = require(script.Parent.LocalTools)
-local Pro = require(script.Parent.Pro)
-local ProModuleLoader = require(script.Parent.ProModuleLoader)
 local OutputLog = require(script.Parent.OutputLog)
 local Selection = game:GetService("Selection")
 
@@ -671,7 +669,7 @@ local function forgeExport(args)
 	if not inst then
 		return "ERROR: " .. err
 	end
-	local depth = math.min(math.max(tonumber(args.depth) or 3, 1), Pro.limit("export_depth"))
+	local depth = math.min(math.max(tonumber(args.depth) or 3, 1), 10)
 	local ok, json = pcall(function()
 		return HttpService:JSONEncode(exportNode(inst, 1, depth))
 	end)
@@ -689,7 +687,7 @@ end
 -- (with Vector3/Color3/CFrame coercion) and attributes under a parent.
 
 local function importMaxNodes()
-	return Pro.limit("import_nodes")
+	return 2500
 end
 
 local function importNodeCount(node)
@@ -812,7 +810,7 @@ local function forgeImport(args)
 		return ("ERROR: export has %d nodes; max %d per import%s — split it up (lower depth or narrower path)"):format(
 			nodeCount,
 			maxNodes,
-			Pro.isPro() and "" or " (free tier; RoForge Pro raises this to 2500)"
+			""
 		)
 	end
 	local parentPath = tostring(args.parent or "workspace")
@@ -881,55 +879,6 @@ local function forgeImport(args)
 	return table.concat(out, "\n")
 end
 
--- ---------------- forge_pro ----------------
--- Reports the current RoForge Pro entitlement (Free/Pro, which pass, and the
--- active limits/features). The agent calls this to know what the user can do.
-local function forgePro(_args)
-	return Pro.report()
-end
-
--- ===== Pro feature seams (closed module via ProModuleLoader) =====
--- The open plugin never implements Pro features itself; it delegates to the
--- closed module when it is present. Absent module / non-Pro user → a clean
--- {ok=false, error=...} the model can relay to the user.
-
-local function forgeProFeatures(_args)
-	local f = ProModuleLoader.features()
-	return {
-		pro = Pro.isPro(), -- open-side entitlement (pass/dev product)
-		componentInstalled = f.installed == true,
-		componentPro = f.isPro == true,
-		features = f.features,
-		report = f.report,
-		note = f.error,
-	}
-end
-
-local function forgeCloudSnapshot(args)
-	if args.path and args.path ~= "" then
-		local inst, err = LocalTools.resolvePath(args.path)
-		if not inst then
-			return { ok = false, error = err }
-		end
-		return ProModuleLoader.snapshot(inst, args.name)
-	end
-	return ProModuleLoader.snapshot(nil, args.name)
-end
-
-local function forgeCloudRestore(args)
-	if not args.name or args.name == "" then
-		return { ok = false, error = "name (the snapshot to restore) is required" }
-	end
-	if args.path and args.path ~= "" then
-		local inst, err = LocalTools.resolvePath(args.path)
-		if not inst then
-			return { ok = false, error = err }
-		end
-		return ProModuleLoader.restore(args.name, inst)
-	end
-	return ProModuleLoader.restore(args.name, nil)
-end
-
 -- ---------------- forge_output ----------------
 -- Recent Studio Output lines from the plugin's LogService buffer: real
 -- evidence after forge_run / a Play test, instead of assumed success.
@@ -944,14 +893,6 @@ local function forgeOutput(args)
 	end
 	local header = ("Studio Output — last %d line(s) of %d buffered:\n"):format(#lines, buffered)
 	return header .. table.concat(lines, "\n")
-end
-
-local function forgeTeamShare(args)
-	if not args.label or args.label == "" or not args.ref or args.ref == "" then
-		return { ok = false, error = "label and ref are required (e.g. label='level1-wip', ref='place:12345') }"
-	}
-	end
-	return ProModuleLoader.share(args.label, args.ref)
 end
 
 local TOOLS = {
@@ -1168,12 +1109,12 @@ local TOOLS = {
 	{
 		name = "forge_export",
 		description =
-			"Export a subtree of the DataModel as JSON: instance properties (position/size/color/etc.), script sources (truncated), and attributes. Defaults to workspace, depth 3 (max 6; 10 with RoForge Pro).",
+			"Export a subtree of the DataModel as JSON: instance properties (position/size/color/etc.), script sources (truncated), and attributes. Defaults to workspace, depth 3 (max 6; 10 with ShipDock Pro).",
 		input_schema = {
 			type = "object",
 			properties = {
 				path = { type = "string", description = "Dotted path of the subtree root (default: workspace)" },
-				depth = { type = "integer", description = "Tree depth 1-6 (1-10 with RoForge Pro). Default 3." },
+				depth = { type = "integer", description = "Tree depth 1-6 (1-10 with ShipDock Pro). Default 3." },
 			},
 			additionalProperties = false,
 		},
@@ -1184,7 +1125,7 @@ local TOOLS = {
 		description =
 			"Apply a forge_export JSON back into Studio: recreates the instance tree (properties, script sources, "
 			.. "attributes) under a parent path. Pass the export text as json, or a plugin-folder file as path. "
-			.. "dry_run=true only reports what would be created. Destructive — max 500 nodes per call (2500 with RoForge Pro).",
+			.. "dry_run=true only reports what would be created. Destructive — max 500 nodes per call (2500 with ShipDock Pro).",
 		input_schema = {
 			type = "object",
 			properties = {
@@ -1197,79 +1138,6 @@ local TOOLS = {
 			additionalProperties = false,
 		},
 		run = forgeImport,
-	},
-	{
-		name = "forge_pro",
-		description =
-			"Report the current RoForge Pro entitlement: Free or Pro, which pass/product the Studio user owns, "
-			.. "and the active limits (export depth, import nodes, viewport) + Pro features. "
-			.. "Call this to know whether the user has Pro before promising Pro-only work.",
-		input_schema = {
-			type = "object",
-			properties = {},
-			additionalProperties = false,
-		},
-		run = forgePro,
-	},
-	{
-		name = "forge_pro_features",
-		description =
-			"Status of the Pro feature component (closed module): installed or absent, plus the module's "
-			.. "report (snapshot store, team workspace, MCP relay). Read-only. Call before offering Pro features.",
-		input_schema = {
-			type = "object",
-			properties = {},
-			additionalProperties = false,
-		},
-		run = forgeProFeatures,
-	},
-	{
-		name = "forge_cloud_snapshot",
-		description =
-			"PRO: save a named snapshot of a place subtree (default: workspace) to the Pro store, so it can be "
-			.. "restored later or after a crash. Requires the Pro module installed and the user owning the Pro pass.",
-		input_schema = {
-			type = "object",
-			properties = {
-				path = { type = "string", description = "Dotted subtree root (default: workspace)" },
-				name = { type = "string", description = "Snapshot label (default: auto)" },
-			},
-			additionalProperties = false,
-		},
-		run = forgeCloudSnapshot,
-	},
-	{
-		name = "forge_cloud_restore",
-		description =
-			"PRO: restore a named Pro snapshot into the place (default under workspace). Destructive: it "
-			.. "rebuilds the instance tree. Requires the Pro module installed and the user owning the Pro pass.",
-		input_schema = {
-			type = "object",
-			properties = {
-				name = { type = "string", description = "Snapshot label to restore" },
-				path = { type = "string", description = "Dotted parent to restore into (default: workspace)" },
-			},
-			required = { "name" },
-			additionalProperties = false,
-		},
-		run = forgeCloudRestore,
-	},
-	{
-		name = "forge_team_share",
-		description =
-			"PRO: publish a reference (place id, checkpoint label, or note) to the shared team workspace visible "
-			.. "to teammates in the place. Destructive: writes to the shared store. "
-			.. "Requires the Pro module installed and the user owning the Pro pass.",
-		input_schema = {
-			type = "object",
-			properties = {
-				label = { type = "string", description = "Short name, e.g. 'level1-wip'" },
-				ref = { type = "string", description = "The reference to share, e.g. 'place:12345' or 'cp:level1-v2'" },
-			},
-			required = { "label", "ref" },
-			additionalProperties = false,
-		},
-		run = forgeTeamShare,
 	},
 	{
 		name = "forge_output",

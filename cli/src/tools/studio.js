@@ -1,5 +1,5 @@
 // Studio tools — two interchangeable tiers:
-//   • bridge: our RoForge Bridge plugin polls the local BridgeServer
+//   • bridge: our ShipDock Bridge plugin polls the local BridgeServer
 //   • mcp:    the MCP server built into Roblox Studio (beta), over HTTP
 // Both expose the same tool shape; the agent doesn't care which tier answers.
 
@@ -29,11 +29,6 @@ const BRIDGE_TOOL_NAMES = [
   "forge_diff",
   "forge_export",
   "forge_import",
-  "forge_pro",
-  "forge_pro_features",
-  "forge_cloud_snapshot",
-  "forge_cloud_restore",
-  "forge_team_share",
   "forge_output",
 ];
 
@@ -61,13 +56,8 @@ const BRIDGE_DESCRIPTIONS = {
   forge_bulk_create: "Create many instances in one call (paste-style): items[] of {path: parent path, class_name, name?, properties?}. Destructive.",
   forge_snapshot: "Capture the current instance tree under a name, so forge_diff can show what changed later. Keeps the last 10.",
   forge_diff: "Compare a snapshot to the current instance tree: added (+) and removed (-) instances. Omit name to diff the most recent snapshot.",
-  forge_export: "Export a DataModel subtree as JSON (properties, script sources truncated, attributes). Defaults to workspace, depth 3 (max 6; 10 with RoForge Pro).",
-  forge_import: "Apply a forge_export JSON back into Studio: recreates the instance tree (properties, sources, attributes) under a parent. dry_run=true only reports. Destructive; max 500 nodes (2500 with RoForge Pro).",
-  forge_pro: "Report the current RoForge Pro entitlement: Free or Pro, which pass/product the Studio user owns, and the active limits + Pro features. Call it to know whether the user has Pro.",
-  forge_pro_features: "Status of the Pro feature component (closed module): installed or absent, plus its report (snapshot store, team workspace, MCP relay). Read-only; call before offering Pro features.",
-  forge_cloud_snapshot: "PRO: save a named snapshot of a place subtree (default: workspace) to the Pro store for later restore. Needs the Pro module installed and the Pro pass.",
-  forge_cloud_restore: "PRO: restore a named Pro snapshot into the place (default under workspace). Destructive: rebuilds the instance tree. Needs the Pro module installed and the Pro pass.",
-  forge_team_share: "PRO: publish a reference (place id, checkpoint label, or note) to the shared team workspace visible to teammates in the place. Destructive: writes the shared store. Needs the Pro module installed and the Pro pass.",
+  forge_export: "Export a DataModel subtree as JSON (properties, script sources truncated, attributes). Defaults to workspace, depth 3 (max 10).",
+  forge_import: "Apply a forge_export JSON back into Studio: recreates the instance tree (properties, sources, attributes) under a parent. dry_run=true only reports. Destructive; max 2500 nodes.",
   forge_output: "Read recent Roblox Studio Output log lines (the plugin buffers LogService messages). Use after running/testing code in Studio to see real errors and prints — verification evidence, not generated-code confidence.",
 };
 
@@ -235,34 +225,6 @@ const BRIDGE_SCHEMAS = {
     },
     additionalProperties: false,
   },
-  forge_pro: { type: "object", properties: {}, additionalProperties: false },
-  forge_pro_features: { type: "object", properties: {}, additionalProperties: false },
-  forge_cloud_snapshot: {
-    type: "object",
-    properties: {
-      path: { type: "string", description: "Dotted subtree root (default: workspace)" },
-      name: { type: "string", description: "Snapshot label (default: auto)" },
-    },
-    additionalProperties: false,
-  },
-  forge_cloud_restore: {
-    type: "object",
-    properties: {
-      name: { type: "string", description: "Snapshot label to restore" },
-      path: { type: "string", description: "Dotted parent to restore into (default: workspace)" },
-    },
-    required: ["name"],
-    additionalProperties: false,
-  },
-  forge_team_share: {
-    type: "object",
-    properties: {
-      label: { type: "string", description: "Short name, e.g. 'level1-wip'" },
-      ref: { type: "string", description: "The reference to share, e.g. 'place:12345'" },
-    },
-    required: ["label", "ref"],
-    additionalProperties: false,
-  },
   forge_output: {
     type: "object",
     properties: {
@@ -315,7 +277,7 @@ export function bridgeTools(bridgeServer) {
   }));
 }
 
-// Wrap Studio's built-in MCP tools as roforge tools. Names are prefixed to
+// Wrap Studio's built-in MCP tools as shipdock tools. Names are prefixed to
 // avoid clashes with bridge tools; descriptions pass through.
 
 // Studio MCP tools that return a scene capture (vision) — matched by name or

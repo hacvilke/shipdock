@@ -7,7 +7,7 @@ import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 
-const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-tui-live-"));
+const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-tui-live-"));
 process.env.ROFORGE_CONFIG_DIR = tmpCfg;
 
 // ---- fake terminal (same emulator as frame.test.js) ------------------------

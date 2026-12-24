@@ -10,16 +10,15 @@ local Viewport = {}
 
 -- Both are SIBLING modules (children of the Bridge module).
 local Png = require(script.Parent.PngEncoder)
-local Pro = require(script.Parent.Pro)
 
 local MIN_W, MIN_H = 256, 240
 local DEF_W, DEF_H = 1024, 576
--- Max capture size is a Pro-gated limit: 1280x720 free, 1920x1080 Pro.
+-- Max capture size.
 local function maxW()
-	return Pro.limit("viewport_max_width")
+	return 1920
 end
 local function maxH()
-	return Pro.limit("viewport_max_height")
+	return 1080
 end
 
 local function clampDim(v, lo, hi, def)
@@ -36,7 +35,7 @@ local function tryRenderSurfaceTexture(w, h)
 		return nil, "no current camera"
 	end
 	local holder = Instance.new("Folder")
-	holder.Name = "RoForgeCapture"
+	holder.Name = "ShipDockCapture"
 	holder.Parent = game:GetService("Lighting")
 	local rts = Instance.new("RenderSurfaceTexture")
 	rts.Name = "View"

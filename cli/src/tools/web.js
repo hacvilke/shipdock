@@ -4,7 +4,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import { htmlToText, truncate } from "../util.js";
 
-const UA = "RoForge/0.2 (+local; roblox studio agent)";
+const UA = "ShipDock/0.2 (+local; roblox studio agent)";
 
 async function serper(q, max, key) {
   const res = await fetch("https://google.serper.dev/search", {

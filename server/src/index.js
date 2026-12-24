@@ -1,4 +1,4 @@
-// RoForge server entry point — zero-dependency HTTP server.
+// ShipDock server entry point — zero-dependency HTTP server.
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ async function handler(req, res) {
     if (req.method === "GET" && pathname === "/health") {
       return json(res, 200, {
         ok: true,
-        service: "roforge",
+        service: "shipdock",
         version: config.version,
         tools: listTools().length,
         searchProvider: activeSearchProvider(),
@@ -37,7 +37,7 @@ async function handler(req, res) {
 
     if (req.method === "GET" && pathname === "/v1/info") {
       return json(res, 200, {
-        service: "roforge",
+        service: "shipdock",
         version: config.version,
         endpoints: ["POST /v1/auth/login", "GET /v1/tools", "POST /v1/tools/:name", "GET /health"],
         docs: "docs/TOOL_SPEC.md",
@@ -120,8 +120,8 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   startServer().then((s) => {
     const { port } = s.address();
-    console.log(`[roforge] listening on http://${config.host}:${port}`);
-    console.log(`[roforge] search provider: ${activeSearchProvider()}`);
-    console.log(`[roforge] data dir: ${config.dataDir}`);
+    console.log(`[shipdock] listening on http://${config.host}:${port}`);
+    console.log(`[shipdock] search provider: ${activeSearchProvider()}`);
+    console.log(`[shipdock] data dir: ${config.dataDir}`);
   });
 }

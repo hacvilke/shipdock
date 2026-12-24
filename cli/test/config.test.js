@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 
 async function withTempConfig(fileContent, fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-cfg-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-cfg-"));
   fs.writeFileSync(path.join(dir, "config.json"), fileContent);
   const prev = process.env.ROFORGE_CONFIG_DIR;
   process.env.ROFORGE_CONFIG_DIR = dir;
@@ -63,7 +63,7 @@ test("session: no keys configured → friendly error, not 'No Anthropic API key'
     assert.equal(s.provider, null, "auto with no keys resolves to no provider");
     await assert.rejects(
       () => s.send("hello"),
-      (e) => e.message.includes("No API key found") && e.message.includes("roforge login"),
+      (e) => e.message.includes("No API key found") && e.message.includes("shipdock login"),
       "error message tells the user how to fix it"
     );
   });

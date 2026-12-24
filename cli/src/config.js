@@ -1,4 +1,4 @@
-// RoForge CLI configuration.
+// ShipDock CLI configuration.
 // Precedence: env vars > ~/.roforge/config.json > defaults.
 //
 // Privacy: API keys resolve env > credentials vault > this config file
@@ -304,12 +304,12 @@ export function resolveConfig() {
   if (process.env.SHIPDOCK_PROVIDER || process.env.ROFORGE_PROVIDER) cfg.provider = process.env.SHIPDOCK_PROVIDER || process.env.ROFORGE_PROVIDER;
   if (process.env.SHIPDOCK_LOCAL_BASE_URL) cfg.localBaseUrl = process.env.SHIPDOCK_LOCAL_BASE_URL;
   if (process.env.SHIPDOCK_COMPAT_BASE_URL) cfg.compatibleBaseUrl = process.env.SHIPDOCK_COMPAT_BASE_URL;
-  if (process.env.ROFORGE_MCP_URL) cfg.mcpUrl = process.env.ROFORGE_MCP_URL;
-  if (process.env.ROFORGE_BRIDGE_PORT) cfg.bridge.port = Number(process.env.ROFORGE_BRIDGE_PORT);
-  if (process.env.ROFORGE_BRIDGE_TOKEN) cfg.bridge.token = process.env.ROFORGE_BRIDGE_TOKEN;
-  if (process.env.ROFORGE_STUDIO_MODE) cfg.studioMode = process.env.ROFORGE_STUDIO_MODE;
-  if (process.env.ROFORGE_MAX_ITERATIONS) cfg.maxIterations = Number(process.env.ROFORGE_MAX_ITERATIONS);
-  if (process.env.ROFORGE_FREE_FIRST === "0" || process.env.ROFORGE_FREE_FIRST === "false") cfg.freeFirst = false;
+  if ((process.env.SHIPDOCK_MCP_URL || process.env.ROFORGE_MCP_URL)) cfg.mcpUrl = (process.env.SHIPDOCK_MCP_URL || process.env.ROFORGE_MCP_URL);
+  if ((process.env.SHIPDOCK_BRIDGE_PORT || process.env.ROFORGE_BRIDGE_PORT)) cfg.bridge.port = Number((process.env.SHIPDOCK_BRIDGE_PORT || process.env.ROFORGE_BRIDGE_PORT));
+  if ((process.env.SHIPDOCK_BRIDGE_TOKEN || process.env.ROFORGE_BRIDGE_TOKEN)) cfg.bridge.token = (process.env.SHIPDOCK_BRIDGE_TOKEN || process.env.ROFORGE_BRIDGE_TOKEN);
+  if ((process.env.SHIPDOCK_STUDIO_MODE || process.env.ROFORGE_STUDIO_MODE)) cfg.studioMode = (process.env.SHIPDOCK_STUDIO_MODE || process.env.ROFORGE_STUDIO_MODE);
+  if ((process.env.SHIPDOCK_MAX_ITERATIONS || process.env.ROFORGE_MAX_ITERATIONS)) cfg.maxIterations = Number((process.env.SHIPDOCK_MAX_ITERATIONS || process.env.ROFORGE_MAX_ITERATIONS));
+  if ((process.env.SHIPDOCK_FREE_FIRST || process.env.ROFORGE_FREE_FIRST) === "0" || (process.env.SHIPDOCK_FREE_FIRST || process.env.ROFORGE_FREE_FIRST) === "false") cfg.freeFirst = false;
   // ShipDock build/publish integration (machine credential token)
   if (process.env.SHIPDOCK_URL) cfg.shipdockUrl = process.env.SHIPDOCK_URL;
   // (SHIPDOCK_MACHINE_TOKEN resolves in the credential loop above.)
@@ -319,7 +319,7 @@ export function resolveConfig() {
   // ROBLOX_OPEN_CLOUD_API_KEY resolves in the credential loop above.
   if (process.env.ROBLOX_UNIVERSE_ID) cfg.robloxUniverseId = process.env.ROBLOX_UNIVERSE_ID;
   if (process.env.ROBLOX_PLACE_ID) cfg.robloxPlaceId = process.env.ROBLOX_PLACE_ID;
-  // maxIterations aliases (ShipDock name first, legacy RoForge respected)
+  // maxIterations aliases (ShipDock name first, legacy ShipDock respected)
   if (process.env.SHIPDOCK_MAX_ITERATIONS) cfg.maxIterations = Number(process.env.SHIPDOK_MAX_ITERATIONS);
   if (process.env.SHIPDOCK_CONTEXT_WINDOW) cfg.contextWindowTokens = Number(process.env.SHIPDOCK_CONTEXT_WINDOW) || 0;
   if (process.env.SHIPDOCK_TOOL_TIMEOUT_MS) cfg.toolTimeoutMs = Number(process.env.SHIPDOCK_TOOL_TIMEOUT_MS) || cfg.toolTimeoutMs;

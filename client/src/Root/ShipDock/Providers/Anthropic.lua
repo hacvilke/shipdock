@@ -1,6 +1,6 @@
 -- Anthropic Messages API adapter.
 -- Direct call from Studio: the x-api-key header goes straight to
--- api.anthropic.com. It never touches the RoForge backend or any proxy.
+-- api.anthropic.com. It never touches the ShipDock backend or any proxy.
 
 local Http = require(script.Parent.Parent.Http)
 

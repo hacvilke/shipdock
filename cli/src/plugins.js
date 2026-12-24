@@ -1,4 +1,4 @@
-// RoForge CLI — strict declarative plugin system.
+// ShipDock CLI — strict declarative plugin system.
 //
 // A plugin is a JSON file. That is the whole trust model:
 //
@@ -18,7 +18,7 @@
 //   • Every output is size-capped (per-tool, hard ceiling 64 KB).
 //
 // Placement: <project>/plugins/*.json (project-local) and
-// ~/.roforge/plugins/*.json (user-wide). ROFORGE_PLUGINS_DIR overrides for tests.
+// ~/.shipdock/plugins/*.json (user-wide). SHIPDOCK_PLUGINS_DIR overrides for tests (legacy ROFORGE_PLUGINS_DIR also honored).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -350,7 +350,7 @@ export function validateManifest(obj, allowedCommands = ALLOWED_COMMANDS) {
 }
 
 // Default allowlist; overridable per load call (config / tests).
-export const DEFAULT_ALLOWED_COMMANDS = ["roforge"];
+export const DEFAULT_ALLOWED_COMMANDS = ["shipdock"];
 const ALLOWED_COMMANDS = DEFAULT_ALLOWED_COMMANDS;
 
 // ---- execution ----
@@ -478,7 +478,7 @@ export function pluginToolExecutor(plugin, tool) {
 
 export function pluginDirs({ cwd, configDirBase }) {
   const dirs = [];
-  if (process.env.ROFORGE_PLUGINS_DIR) dirs.push(process.env.ROFORGE_PLUGINS_DIR);
+  if ((process.env.SHIPDOCK_PLUGINS_DIR || process.env.ROFORGE_PLUGINS_DIR)) dirs.push((process.env.SHIPDOCK_PLUGINS_DIR || process.env.ROFORGE_PLUGINS_DIR));
   if (cwd) dirs.push(path.join(cwd, "plugins"));
   if (configDirBase) dirs.push(path.join(configDirBase, "plugins"));
   return [...new Set(dirs)];

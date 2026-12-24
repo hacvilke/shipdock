@@ -1,4 +1,4 @@
-// RoForge TUI — Claude-Code-style interactive terminal session.
+// ShipDock TUI — Claude-Code-style interactive terminal session.
 // Append-style rendering (terminal scrollback preserved).
 //
 // Two render paths, picked once at startup:
@@ -167,11 +167,11 @@ export class TUI {
     }
     // Shell commands typed into the TUI go to the model and fail
     // confusingly — catch the common ones and point at the terminal.
-    if (/^(roforge|npm|node|npx|git)\b(\s|$)/.test(line)) {
+    if (/^(shipdock|npm|node|npx|git)\b(\s|$)/.test(line)) {
       this.out.write(
         yellow(
           "that's a shell command, not a chat message — /exit first, then run it in your terminal " +
-            "(e.g. `roforge login`). In the TUI use /help for commands.\n"
+            "(e.g. `shipdock login`). In the TUI use /help for commands.\n"
         )
       );
       return;
@@ -307,7 +307,7 @@ export class TUI {
       const target =
         arg && arg.trim()
           ? path.resolve(this.session.cwd, arg.trim())
-          : path.resolve(this.session.cwd, `roforge-transcript-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
+          : path.resolve(this.session.cwd, `shipdock-transcript-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
       await fs.writeFile(target, this.session.transcript(), "utf8");
       this.out.write(green(`transcript saved → `) + target + "\n");
     } catch (e) {
@@ -365,7 +365,7 @@ export class TUI {
       } else {
         lines.push(
           `${yellow("○")} bridge plugin: waiting for Studio (http://${b.host}:${b.port})` +
-            dim(` — run \`roforge install-plugin\` if not installed; token to paste in the plugin dock: ${b.token}`)
+            dim(` — run \`shipdock install-plugin\` if not installed; token to paste in the plugin dock: ${b.token}`)
         );
       }
     }
@@ -664,14 +664,14 @@ export class TUI {
     this.running = true;
     this.out.write(
       bold(`ShipDock ${VERSION}`) +
-        dim("  —  local Roblox dev environment (formerly RoForge)  ") +
+        dim("  —  local Roblox dev environment  ") +
         cyan(s.model) +
         dim(`  (${s.providerName})  ·  ${s.cwd}`) +
         "\n"
     );
     this.out.write(this._studioStatusText() + "\n");
     if (!s.cfg._apiKeyPresent) {
-      this.out.write(red("  no API key found — run `roforge login` or set GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY (free keys work: aistudio.google.com, console.groq.com, openrouter.ai)") + "\n");
+      this.out.write(red("  no API key found — run `shipdock login` or set GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY (free keys work: aistudio.google.com, console.groq.com, openrouter.ai)") + "\n");
     }
     this.out.write(dim("  /help for commands · Ctrl+C aborts a turn · Ctrl+D exits") + "\n\n");
 
@@ -684,7 +684,7 @@ export class TUI {
       } catch {
         this.out.write(
           red("Windows: raw terminal mode is unavailable (legacy console).\n") +
-            dim("  Run RoForge in Windows Terminal (or PowerShell 7+), or use `roforge chat -m \"...\"` for one-shot mode.\n")
+            dim("  Run ShipDock in Windows Terminal (or PowerShell 7+), or use `shipdock chat -m \"...\"` for one-shot mode.\n")
         );
         process.exit(1);
       }
@@ -704,7 +704,7 @@ export class TUI {
       this._printPrompt();
       return true;
     }
-    this.out.write(dim("(stdin is not a TTY — use `roforge chat -m \"prompt\"` for one-shot mode)") + "\n");
+    this.out.write(dim("(stdin is not a TTY — use `shipdock chat -m \"prompt\"` for one-shot mode)") + "\n");
     this.stop();
     return false;
   }

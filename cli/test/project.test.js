@@ -6,7 +6,7 @@ import path from "node:path";
 import { projectTools } from "../src/tools/project.js";
 
 function tmpProject() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-test-"));
   fs.mkdirSync(path.join(dir, "src", "Scripts"), { recursive: true });
   fs.writeFileSync(path.join(dir, "src", "Scripts", "Main.lua"), "print('hello')\n");
   fs.writeFileSync(path.join(dir, "README.md"), "# demo\n");
@@ -46,8 +46,8 @@ test("project tools: tree/read/search/write/edit/run", { timeout: 30000 }, async
   // should succeed (unique after edit)
   await assert.doesNotReject(nonUnique);
 
-  const runOut = await tools.project_run.execute({ command: "echo roforge-ok" });
-  assert.ok(runOut.includes("roforge-ok"));
+  const runOut = await tools.project_run.execute({ command: "echo shipdock-ok" });
+  assert.ok(runOut.includes("shipdock-ok"));
   assert.ok(runOut.includes("OK"));
 });
 

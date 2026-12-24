@@ -8,8 +8,6 @@
 
 local Selection = game:GetService("Selection")
 local RunService = game:GetService("RunService")
--- Pro is a SIBLING module (both children of the Bridge module).
-local Pro = require(script.Parent.Pro)
 local Png = require(script.Parent.PngEncoder)
 
 local LocalTools = {}
@@ -201,7 +199,7 @@ end
 
 local function forgeTree(args)
 	local rootName = tostring(args.root or "workspace")
-	local maxDepth = math.clamp(tonumber(args.max_depth) or 3, 1, Pro.limit("export_depth"))
+	local maxDepth = math.clamp(tonumber(args.max_depth) or 3, 1, 10)
 	local root = ROOT_NAMES[rootName:lower()]
 	if not root then
 		return "ERROR: unknown root '" .. rootName .. "'"
@@ -469,7 +467,7 @@ local function cameraScreenshot(w, h)
 		return nil, "no current camera"
 	end
 	local holder = Instance.new("Folder")
-	holder.Name = "RoForgeCapture"
+	holder.Name = "ShipDockCapture"
 	holder.Parent = game:GetService("Lighting")
 	local rts = Instance.new("RenderSurfaceTexture")
 	rts.Name = "View"
@@ -504,7 +502,7 @@ local function cameraScreenshot(w, h)
 end
 
 local function forgeScreenshot(args)
-	local name = tostring(args.name or ("roforge_" .. tostring(os.time()))):gsub("[^%w%-_]", "_")
+	local name = tostring(args.name or ("shipdock_" .. tostring(os.time()))):gsub("[^%w%-_]", "_")
 	local w = tonumber(args.width) or 1280
 	local h = tonumber(args.height) or 720
 	local tail = " To make the model actually SEE the viewport, use forge_viewport instead."
@@ -516,7 +514,7 @@ local function forgeScreenshot(args)
 	end
 	local bytes, capErr = studioCaptureBytes(w, h)
 	if bytes and bytes:sub(1, 8) == PNG_SIG and saveBytes(bytes) then
-		return ("Screenshot saved to the RoForge plugin storage folder (Screenshots/%s.png) — open it via Manage Plugins → the RoForge plugin → folder icon."):format(name) .. tail
+		return ("Screenshot saved to the ShipDock plugin storage folder (Screenshots/%s.png) — open it via Manage Plugins → the ShipDock plugin → folder icon."):format(name) .. tail
 	end
 	if bytes and bytes:sub(1, 8) == PNG_SIG then
 		return "ERROR: screenshot captured but could not be saved to plugin storage"
@@ -525,7 +523,7 @@ local function forgeScreenshot(args)
 	-- StudioCaptureService is unavailable or not permitted).
 	local camBytes, camErr = cameraScreenshot(w, h)
 	if camBytes and camBytes:sub(1, 8) == PNG_SIG and saveBytes(camBytes) then
-		return ("Screenshot saved to the RoForge plugin storage folder (Screenshots/%s.png) via camera render — open it via Manage Plugins → the RoForge plugin → folder icon."):format(name) .. tail
+		return ("Screenshot saved to the ShipDock plugin storage folder (Screenshots/%s.png) via camera render — open it via Manage Plugins → the ShipDock plugin → folder icon."):format(name) .. tail
 	end
 	local why = "StudioCapture: " .. tostring(capErr or "returned nil — if Studio showed a screenshot permission prompt, accept it")
 	if camErr then
@@ -579,7 +577,7 @@ local TOOLS = {
 					type = "string",
 					description = "Root service: workspace, ServerStorage, ServerScriptService, ReplicatedStorage, Lighting, SoundService, StarterGui, StarterPlayer, StarterPack. Default workspace.",
 				},
-				max_depth = { type = "integer", description = "How deep to go (1-6, 1-10 with RoForge Pro). Default 3." },
+				max_depth = { type = "integer", description = "How deep to go (1-6, 1-10 with ShipDock Pro). Default 3." },
 			},
 			additionalProperties = false,
 		},

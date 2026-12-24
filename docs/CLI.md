@@ -1,25 +1,25 @@
-# RoForge CLI
+# ShipDock CLI
 
-`cli/bin/roforge.js` — the local agent. Zero npm dependencies (Node ≥ 18.17).
+`cli/bin/shipdock.js` — the local agent. Zero npm dependencies (Node ≥ 18.17).
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `roforge` | Interactive TUI (starts the local bridge on 127.0.0.1:8790) |
-| `roforge chat -m "prompt"` | One-shot mode; streams answer to stdout, tool trace to stderr |
-| `roforge studio` | Keeps the bridge running + shows MCP/bridge connection status + the bridge token |
-| `roforge install-plugin [bridge\|client]` | Copy the bundled `.rbxm` into Studio's plugins folder (`--list` shows the target dir) |
-| `roforge pro` | Print RoForge Pro license status (attaches to a running bridge, or starts one) |
-| `roforge tools` | List all tools (tier + approval flags) |
-| `roforge login --provider <p>` | Store a key (gemini\|groq\|openrouter\|anthropic\|openai\|local\|compatible) in the credential vault (`<configDir>/credentials.json`, 0600; encrypted at rest when `SHIPDOCK_VAULT_PASSPHRASE` is set) |
-| `roforge providers` | List providers, which keys are set (and from where: env/vault/config), and the auto-routing order |
-| `roforge credentials <list\|set\|remove\|encrypt\|decrypt\|migrate> [ns name]` | Manage the credential vault (`ai`/`roblox`/`generic` namespaces); plain 0600 (labelled PLAINTEXT) or scrypt+AES-256-GCM encrypted |
-| `roforge analyze <file.lua…>` | Official Luau analyzer, with expected Roblox-global notes filtered out |
-| `roforge demo house` | Build the demo house in your open Studio place (needs the bridge plugin) |
-| `roforge scaffold obby` | Push a playable obby (checkpoints, coins, saves, shop, HUD) into your place (needs the bridge plugin) |
-| `roforge config [set key value]` | Show (key-masking) / set configuration |
-| `roforge version` | Version |
+| `shipdock` | Interactive TUI (starts the local bridge on 127.0.0.1:8790) |
+| `shipdock chat -m "prompt"` | One-shot mode; streams answer to stdout, tool trace to stderr |
+| `shipdock studio` | Keeps the bridge running + shows MCP/bridge connection status + the bridge token |
+| `shipdock install-plugin [bridge\|client]` | Copy the bundled `.rbxm` into Studio's plugins folder (`--list` shows the target dir) |
+| `shipdock pro` | Print ShipDock Pro license status (attaches to a running bridge, or starts one) |
+| `shipdock tools` | List all tools (tier + approval flags) |
+| `shipdock login --provider <p>` | Store a key (gemini\|groq\|openrouter\|anthropic\|openai\|local\|compatible) in the credential vault (`<configDir>/credentials.json`, 0600; encrypted at rest when `SHIPDOCK_VAULT_PASSPHRASE` is set) |
+| `shipdock providers` | List providers, which keys are set (and from where: env/vault/config), and the auto-routing order |
+| `shipdock credentials <list\|set\|remove\|encrypt\|decrypt\|migrate> [ns name]` | Manage the credential vault (`ai`/`roblox`/`generic` namespaces); plain 0600 (labelled PLAINTEXT) or scrypt+AES-256-GCM encrypted |
+| `shipdock analyze <file.lua…>` | Official Luau analyzer, with expected Roblox-global notes filtered out |
+| `shipdock demo house` | Build the demo house in your open Studio place (needs the bridge plugin) |
+| `shipdock scaffold obby` | Push a playable obby (checkpoints, coins, saves, shop, HUD) into your place (needs the bridge plugin) |
+| `shipdock config [set key value]` | Show (key-masking) / set configuration |
+| `shipdock version` | Version |
 
 ## TUI
 
@@ -28,7 +28,7 @@
   `/yolo` `/ask` `/save [path]` `/exit`.
 - **`/save`** writes the whole conversation (messages, tool calls, tool
   results; images noted but not inlined) to a Markdown transcript —
-  `roforge-transcript-<timestamp>.md` in your project dir, or a custom path.
+  `shipdock-transcript-<timestamp>.md` in your project dir, or a custom path.
 - Streaming: assistant text streams in with **lightweight Markdown
   rendering** (headings, bullets, bold, inline code, dimmed code fences,
   blockquotes) — rendered line-by-line as tokens arrive, so it stays correct
@@ -46,7 +46,7 @@
   `/out` (no arg) lists the last 10 calls. Last 30 kept in memory.
 - **Windows**: the TUI verifies raw terminal mode works; on a legacy console
   it exits with a pointer to Windows Terminal / PowerShell 7+ (or
-  `roforge chat -m "..."` one-shot, which works anywhere).
+  `shipdock chat -m "..."` one-shot, which works anywhere).
 - **Ctrl+C** aborts the current turn (the model is told it was stopped);
   press again at an idle prompt to exit. **Ctrl+D** exits.
 - Per-turn footer: `↑in ↓out tok  ≈ $cost` (approximate pricing, editable in
@@ -70,7 +70,7 @@ providers, one of which is free to start:
 **Auto-routing (default):** `provider: "auto"` picks the first configured
 key, **free tiers first** (gemini → groq → openrouter → anthropic →
 openai) and uses that provider's free model when one exists. So with just a
-free AI Studio key, `roforge` works out of the box at $0. Pin explicitly with
+free AI Studio key, `shipdock` works out of the box at $0. Pin explicitly with
 `--provider <p>`, `ROFORGE_PROVIDER`, or a `provider:model` model ref
 (`--model gemini:gemini-2.5-flash`, `/model gemini:gemini-2.5-flash`).
 `freeFirst: false` / `ROFORGE_FREE_FIRST=0` reverses the order. OpenRouter and
@@ -173,7 +173,7 @@ expected unknowns outside Studio), and Rojo builds both plugins.
 
 ## ShipDock commands
 
-`shipdock` is the new name; `roforge` runs the identical entry point.
+`shipdock` is the new name; `shipdock` runs the identical entry point.
 
 | Command | What it does |
 |---|---|

@@ -1,14 +1,13 @@
 {
   "name": "shipdock-cli",
-  "version": "0.27.0",
-  "description": "ShipDock (formerly RoForge) \u2014 local AI development environment for Roblox games. BYOK, zero backend, zero dependencies.",
+  "version": "0.28.0",
+  "description": "ShipDock (formerly ShipDock) \u2014 local AI development environment for Roblox games. BYOK, zero backend, zero dependencies.",
   "type": "module",
   "bin": {
-    "shipdock": "bin/roforge.js",
-    "roforge": "bin/roforge.js"
+    "shipdock": "bin/shipdock.js"
   },
   "scripts": {
-    "start": "node bin/roforge.js",
+    "start": "node bin/shipdock.js",
     "test": "node --test test/",
     "demo": "node demo/e2e-demo.mjs",
     "install-plugin": "node ../scripts/install-plugin.mjs bridge",

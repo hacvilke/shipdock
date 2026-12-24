@@ -1,8 +1,8 @@
 // Minimal ANSI helpers.
-// Color can be disabled with --no-color, ROFORGE_NO_COLOR=1, or the standard
+// Color can be disabled with --no-color, SHIPDOCK_NO_COLOR=1, or the standard
 // NO_COLOR env var (checked at call time so flags work even after import).
 function colorEnabled() {
-  if (process.env.NO_COLOR || process.env.ROFORGE_NO_COLOR) return false;
+  if (process.env.NO_COLOR || (process.env.SHIPDOCK_NO_COLOR || process.env.ROFORGE_NO_COLOR)) return false;
   if (process.argv.includes("--no-color")) return false;
   return true;
 }

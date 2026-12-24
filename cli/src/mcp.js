@@ -103,7 +103,7 @@ export class McpClient {
     const result = await this.request("initialize", {
       protocolVersion: "2025-03-26",
       capabilities: {},
-      clientInfo: { name: "roforge-cli", version: "0.2.0" },
+      clientInfo: { name: "shipdock-cli", version: "0.2.0" },
     });
     this.serverInfo = result.serverInfo || null;
     await this.notify("notifications/initialized", {});

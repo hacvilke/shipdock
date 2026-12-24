@@ -1,6 +1,6 @@
 {
   "ClassName": "Model",
-  "Name": "RoForgeHouse",
+  "Name": "ShipDockHouse",
   "Children": [
     {
       "ClassName": "Part",

@@ -1,12 +1,12 @@
-# RoForge Bridge Protocol
+# ShipDock Bridge Protocol
 
 The bridge is how the local CLI reaches a live Studio session when Studio's
 built-in MCP server isn't available. It is a **loopback-only** HTTP job queue.
 
 ```
-roforge CLI (your machine)                     Roblox Studio (your machine)
+shipdock CLI (your machine)                     Roblox Studio (your machine)
 ┌───────────────────────────┐                  ┌──────────────────────────────┐
-│ BridgeServer              │   127.0.0.1      │ RoForge Bridge plugin        │
+│ BridgeServer              │   127.0.0.1      │ ShipDock Bridge plugin        │
 │  http://127.0.0.1:8790    │◄────────────────►│  polls every ~1s             │
 │  - job queue              │   HTTP (Bearer   │  executes LocalTools (Luau)  │
 │  - token auth             │   bridge token)  │  posts results back          │
@@ -17,7 +17,7 @@ Endpoints (all require `Authorization: Bearer <token>` except `/health`):
 
 | Method & path | Purpose |
 |---|---|
-| `GET /health` | Liveness (no auth) — used by `roforge studio` UI |
+| `GET /health` | Liveness (no auth) — used by `shipdock studio` UI |
 | `GET /v1/bridge/ping` | Heartbeat — CLI uses it to know Studio is connected |
 | `GET /v1/bridge/jobs` | Plugin claims the next pending job: `{jobs:[{id, tool, args}]}` (empty list = idle) |
 | `POST /v1/bridge/jobs/:id/result` | Plugin submits `{result: "..."}` or a structured vision result `{result: {text, imageBase64, mediaType}}` (or `{error: "..."}`) |
@@ -61,7 +61,7 @@ cap (up from 4MB).
 - **Loopback only.** The server binds `127.0.0.1` (configurable but strongly
   discouraged). No external interface exists.
 - **Token auth.** A random 48-hex token is generated once and persisted in
-  `~/.roforge/config.json`; it is printed by `roforge studio` and pasted into
+  `~/.roforge/config.json`; it is printed by `shipdock studio` and pasted into
   the plugin (stored in Studio plugin settings on the user's machine).
 - **Timeouts.** Claimed jobs that never get a result resolve as errors after
   60s, so a dead Studio session can't wedge the agent.
@@ -149,6 +149,6 @@ the CLI process is running.
 Studio's built-in MCP server (beta, `localhost:3004`) is the preferred path —
 it's official and needs no plugin. The bridge remains because: (a) the beta
 flag may not be available on every Studio build, (b) our `forge_*` toolset is
-tuned for RoForge's prompts and path conventions, and (c) it's a proven
+tuned for ShipDock's prompts and path conventions, and (c) it's a proven
 pattern in the community (several Studio MCP bridges use the same poll design).
 `studioMode: "auto"` uses MCP when reachable and falls back to bridge tools.

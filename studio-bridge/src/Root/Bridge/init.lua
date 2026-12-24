@@ -1,19 +1,18 @@
--- RoForge Bridge — the Studio half of RoForge.
+-- ShipDock Bridge — the Studio half of ShipDock.
 --
--- All intelligence lives in the local `roforge` CLI on this machine. This
+-- All intelligence lives in the local `shipdock` CLI on this machine. This
 -- plugin only:
 --   1. heartbeats/polls the local bridge (http://127.0.0.1:8790) for jobs
 --   2. executes local tools (LocalTools.lua) inside Studio
 --   3. posts the results back
 --
--- No API keys, no model traffic, loopback HTTP only. Run `roforge` (or
--- `roforge studio`) in your terminal to start the other side.
+-- No API keys, no model traffic, loopback HTTP only. Run `shipdock` (or
+-- `shipdock studio`) in your terminal to start the other side.
 
 local Http = require(script.Http)
 local LocalTools = require(script.LocalTools)
 local ExtraTools = require(script.ExtraTools)
 local Viewport = require(script.Viewport)
-local Pro = require(script.Pro)
 
 -- Luau has no string.trim
 local function trim(s)
@@ -25,10 +24,8 @@ local Bridge = {}
 local Settings = {
 	Url = "http://127.0.0.1:8790",
 	Token = "",
-	-- RoForge Pro entitlement (create both for the "RoForge HQ" experience;
+	-- ShipDock Pro entitlement (create both for the "ShipDock HQ" experience;
 	-- 0 = not set → the plugin runs on Free tier limits).
-	ProGamePassId = 0,
-	ProDevProductId = 0,
 }
 
 local state = {
@@ -38,7 +35,6 @@ local state = {
 	LastTool = nil,
 	LastResultOk = nil,
 	JobCount = 0,
-	ProLabel = Pro.uiLabel(),
 }
 
 local toolByName = {}
@@ -75,7 +71,7 @@ local function ping()
 			state.LastError = "HTTP disabled in Studio → enable Game Settings > Security > Allow HTTP Requests"
 		end
 	elseif resp.StatusCode == 401 then
-		state.LastError = "HTTP 401 — token mismatch. Copy the token from the `roforge` terminal line and re-save it here."
+		state.LastError = "HTTP 401 — token mismatch. Copy the token from the `shipdock` terminal line and re-save it here."
 	elseif resp.StatusCode ~= 200 then
 		state.LastError = "HTTP " .. tostring(resp.StatusCode)
 	else
@@ -112,7 +108,7 @@ local function postResult(job, result)
 		Http.encode({ result = result })
 	)
 	if not resp or resp.StatusCode ~= 200 then
-		warn(("[RoForge Bridge] could not post result for " .. tostring(job.id) .. ": " .. tostring(err or resp.StatusCode)))
+		warn(("[ShipDock Bridge] could not post result for " .. tostring(job.id) .. ": " .. tostring(err or resp.StatusCode)))
 	end
 end
 
@@ -180,21 +176,18 @@ local statusLabel
 local errorLabel
 local lastToolLabel
 local jobCountLabel
-local proLabel
 local urlBox
 local tokenBox
-local passIdBox
-local devProductIdBox
 
 local function updateStatusUi()
 	if not statusLabel then
 		return
 	end
 	if state.Connected then
-		statusLabel.Text = "● Connected to roforge"
+		statusLabel.Text = "● Connected to shipdock"
 		statusLabel.TextColor3 = Color3.fromRGB(90, 200, 140)
 	else
-		statusLabel.Text = "○ Waiting for roforge CLI…"
+		statusLabel.Text = "○ Waiting for shipdock CLI…"
 		statusLabel.TextColor3 = Color3.fromRGB(150, 156, 168)
 	end
 	if errorLabel then
@@ -205,15 +198,6 @@ local function updateStatusUi()
 	end
 	if jobCountLabel then
 		jobCountLabel.Text = ("jobs executed: %d"):format(state.JobCount)
-	end
-	if proLabel then
-		state.ProLabel = Pro.uiLabel()
-		proLabel.Text = state.ProLabel
-		if state.ProLabel:sub(1, 3) == "PRO" then
-			proLabel.TextColor3 = Color3.fromRGB(196, 132, 252)
-		else
-			proLabel.TextColor3 = Color3.fromRGB(150, 156, 168)
-		end
 	end
 end
 
@@ -232,21 +216,6 @@ function Bridge.start(plugin)
 		Settings.Token = token
 	end
 
-	-- RoForge Pro pass ids (Creator Dashboard → RoForge HQ experience)
-	local okPass, passId = pcall(function()
-		return plugin:GetSetting("ProGamePassId")
-	end)
-	if okPass and passId and tonumber(passId) then
-		Settings.ProGamePassId = math.floor(tonumber(passId))
-	end
-	local okDev, devId = pcall(function()
-		return plugin:GetSetting("ProDevProductId")
-	end)
-	if okDev and devId and tonumber(devId) then
-		Settings.ProDevProductId = math.floor(tonumber(devId))
-	end
-	Pro.configure({ gamePassId = Settings.ProGamePassId, devProductId = Settings.ProDevProductId })
-	state.ProLabel = Pro.uiLabel()
 
 	-- give the vision capture access to plugin:ReadFile (CaptureScreenshot)
 	Viewport.init(plugin)
@@ -261,9 +230,9 @@ function Bridge.start(plugin)
 		280,
 		180
 	)
-	local dock = plugin:CreateDockWidgetPluginGui("RoForgeBridge", widgetInfo)
-	dock.Name = "RoForgeBridge"
-	dock.Title = "RoForge Bridge"
+	local dock = plugin:CreateDockWidgetPluginGui("ShipDockBridge", widgetInfo)
+	dock.Name = "ShipDockBridge"
+	dock.Title = "ShipDock Bridge"
 	-- NOTE: DockWidgetPluginGui has no BackgroundColor3 — the Root Frame
 	-- created below paints the widget background instead.
 
@@ -297,7 +266,7 @@ function Bridge.start(plugin)
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamMedium,
 		TextSize = 14,
-		Text = "○ Waiting for roforge CLI…",
+		Text = "○ Waiting for shipdock CLI…",
 		TextColor3 = Color3.fromRGB(150, 156, 168),
 		Size = UDim2.new(1, 0, 0, 20),
 		Parent = root,
@@ -331,21 +300,12 @@ function Bridge.start(plugin)
 		Size = UDim2.new(1, 0, 0, 16),
 		Parent = root,
 	})
-	proLabel = mk("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 12,
-		Text = state.ProLabel,
-		TextColor3 = Color3.fromRGB(150, 156, 168),
-		Size = UDim2.new(1, 0, 0, 16),
-		Parent = root,
-	})
 	local hint = mk("TextLabel", {
 		BackgroundTransparency = 1,
 		Font = Enum.Font.Gotham,
 		TextSize = 12,
 		TextWrapped = true,
-		Text = "Run `roforge` in your terminal, then paste its token below and Save.\nPro ids stay blank unless you published the RoForge Pro pass.\nStill waiting? Enable Game Settings > Security > Allow HTTP Requests.",
+		Text = "Run `shipdock` in your terminal, then paste its token below and Save.\nStill waiting? Enable Game Settings > Security > Allow HTTP Requests.",
 		TextColor3 = Color3.fromRGB(150, 156, 168),
 		Size = UDim2.new(1, 0, 0, 48),
 		Parent = root,
@@ -370,34 +330,10 @@ function Bridge.start(plugin)
 		Font = Enum.Font.Gotham,
 		TextSize = 12,
 		TextColor3 = Color3.fromRGB(230, 232, 238),
-		PlaceholderText = "Bridge token (from `roforge studio`)",
+		PlaceholderText = "Bridge token (from `shipdock studio`)",
 		PlaceholderColor3 = Color3.fromRGB(120, 126, 138),
 		Size = UDim2.new(1, 0, 0, 26),
 		Text = Settings.Token,
-		Parent = root,
-	})
-	passIdBox = mk("TextBox", {
-		BackgroundColor3 = Color3.fromRGB(32, 35, 42),
-		BorderSizePixel = 0,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(230, 232, 238),
-		PlaceholderText = "Pro Game Pass id (optional, for RoForge Pro)",
-		PlaceholderColor3 = Color3.fromRGB(120, 126, 138),
-		Size = UDim2.new(1, 0, 0, 26),
-		Text = tostring(Settings.ProGamePassId),
-		Parent = root,
-	})
-	devProductIdBox = mk("TextBox", {
-		BackgroundColor3 = Color3.fromRGB(32, 35, 42),
-		BorderSizePixel = 0,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(230, 232, 238),
-		PlaceholderText = "Pro Dev Product id (optional — future team product)",
-		PlaceholderColor3 = Color3.fromRGB(120, 126, 138),
-		Size = UDim2.new(1, 0, 0, 26),
-		Text = tostring(Settings.ProDevProductId),
 		Parent = root,
 	})
 	local saveBtn = mk("TextButton", {
@@ -413,21 +349,12 @@ function Bridge.start(plugin)
 	saveBtn.MouseButton1Click:Connect(function()
 		Settings.Url = trim(urlBox.Text or "")
 		Settings.Token = trim(tokenBox.Text or "")
-		Settings.ProGamePassId = math.max(0, math.floor(tonumber(trim(passIdBox.Text or "")) or 0))
-		Settings.ProDevProductId = math.max(0, math.floor(tonumber(trim(devProductIdBox.Text or "")) or 0))
 		pcall(function()
 			plugin:SetSetting("Url", Settings.Url)
 		end)
 		pcall(function()
 			plugin:SetSetting("Token", Settings.Token)
 		end)
-		pcall(function()
-			plugin:SetSetting("ProGamePassId", tostring(Settings.ProGamePassId))
-		end)
-		pcall(function()
-			plugin:SetSetting("ProDevProductId", tostring(Settings.ProDevProductId))
-		end)
-		Pro.configure({ gamePassId = Settings.ProGamePassId, devProductId = Settings.ProDevProductId })
 		updateStatusUi()
 	end)
 
@@ -436,23 +363,23 @@ function Bridge.start(plugin)
 	-- CreateButton differently (a third icon argument); the dock is the primary UI.
 	local toggle = nil
 	local okTb, toolbar = pcall(function()
-		return plugin:CreateToolbar("RoForge Bridge")
+		return plugin:CreateToolbar("ShipDock Bridge")
 	end)
 	if okTb and toolbar then
 		local okB, btn = pcall(function()
 			-- modern builds: (buttonId, tooltip, iconname, text); icon "" = text-only button.
 			-- older 3-arg binding reads (text, tooltip, iconname); extra arg is ignored.
-			return toolbar:CreateButton("Bridge", "Open or close the RoForge Bridge status", "", "Bridge")
+			return toolbar:CreateButton("Bridge", "Open or close the ShipDock Bridge status", "", "Bridge")
 		end)
 		if not okB then
 			okB, btn = pcall(function()
-				return toolbar:CreateButton("Bridge", "Open or close the RoForge Bridge status")
+				return toolbar:CreateButton("Bridge", "Open or close the ShipDock Bridge status")
 			end)
 		end
 		if okB and btn then
 			toggle = btn
 		else
-			warn("\[RoForge Bridge] could not create toolbar button (%s); if you close the dock, re-open it from Studio's Widgets menu." % tostring(btn))
+			warn("\[ShipDock Bridge] could not create toolbar button (%s); if you close the dock, re-open it from Studio's Widgets menu." % tostring(btn))
 		end
 	end
 	if toggle then
@@ -475,7 +402,7 @@ function Bridge.start(plugin)
 		end
 	end)
 
-	print("[RoForge Bridge] ready — run `roforge` in your terminal to connect.")
+	print("[ShipDock Bridge] ready — run `shipdock` in your terminal to connect.")
 end
 
 return Bridge

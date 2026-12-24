@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea! Note: RoForge is local-first with **zero dependencies** —
+        Thanks for the idea! Note: ShipDock is local-first with **zero dependencies** —
         features that would add a backend, a runtime dep, or a new service are reviewed
         against that constraint. Pro-gated ideas are welcome (see docs/MONETIZATION.md).
   - type: textarea

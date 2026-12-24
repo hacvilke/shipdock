@@ -38,7 +38,7 @@ function baseManifest(overrides = {}) {
 }
 
 function tmpdir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "roforge-plugins-"));
+  return fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-plugins-"));
 }
 
 function writePlugin(dir, file, obj) {
@@ -68,7 +68,7 @@ test("validateManifest: approval gates per action kind", () => {
         name: "run_thing",
         description: "runs",
         input_schema: { type: "object", properties: {}, additionalProperties: false },
-        action: { type: "command", command: "roforge", args: ["--version"] },
+        action: { type: "command", command: "shipdock", args: ["--version"] },
       },
       {
         name: "read_thing",
@@ -171,11 +171,11 @@ test("validateManifest: command allowlist + no shell metacharacters", () => {
     m.tools[0].action = { type: "command", command, args };
     return validateManifest(m);
   };
-  assert.ok(cmd("roforge", ["--version"]).ok);
+  assert.ok(cmd("shipdock", ["--version"]).ok);
   assert.ok(!cmd("curl", ["x"]).ok);
   assert.match(cmd("bash", ["-c", "x"]).error, /allowlist/);
-  assert.ok(!cmd("roforge", ["a; rm -rf /"]).ok);
-  assert.ok(!cmd("roforge", ["a | b"]).ok);
+  assert.ok(!cmd("shipdock", ["a; rm -rf /"]).ok);
+  assert.ok(!cmd("shipdock", ["a | b"]).ok);
   const r = validateManifest(cmd("rm", ["x"]));
   assert.ok(!r.ok);
 });
@@ -345,11 +345,11 @@ test("read-file: reads inside project root, errors cleanly outside", async () =>
 
 test("command: allowlisted binary runs via argv (no shell), errors cleanly when absent", async () => {
   const cwd = tmpdir();
-  // Fake allowlisted "roforge" shim on PATH.
+  // Fake allowlisted "shipdock" shim on PATH.
   const bin = path.join(cwd, "bin");
   fs.mkdirSync(bin, { recursive: true });
-  const shim = path.join(bin, "roforge");
-  fs.writeFileSync(shim, "#!/bin/sh\necho \"roforge 9.9.9\"\n");
+  const shim = path.join(bin, "shipdock");
+  fs.writeFileSync(shim, "#!/bin/sh\necho \"shipdock 9.9.9\"\n");
   fs.chmodSync(shim, 0o755);
 
   const m = baseManifest({
@@ -358,7 +358,7 @@ test("command: allowlisted binary runs via argv (no shell), errors cleanly when 
         name: "ver",
         description: "version",
         input_schema: { type: "object", properties: {}, additionalProperties: false },
-        action: { type: "command", command: "roforge", args: ["--version"], output_max_chars: 100 },
+        action: { type: "command", command: "shipdock", args: ["--version"], output_max_chars: 100 },
       },
     ],
   });
@@ -378,7 +378,7 @@ test("command: allowlisted binary runs via argv (no shell), errors cleanly when 
     else process.env.ROFORGE_PLUGINS_DIR = saved;
     process.env.PATH = savedPath;
   }
-  assert.match(res, /roforge 9\.9\.9/);
+  assert.match(res, /shipdock 9\.9\.9/);
   assert.equal(out.tools[0].requiresApproval, true);
 });
 
@@ -452,7 +452,7 @@ test("allowlist: lrm rejected by default, accepted when configured", () => {
   const rDefault = validateManifest(obj);
   assert.ok(!rDefault.ok);
   assert.match(rDefault.error, /allowlist/);
-  const rWith = validateManifest(obj, ["roforge", "lrm"]);
+  const rWith = validateManifest(obj, ["shipdock", "lrm"]);
   assert.ok(rWith.ok, rWith.error);
   assert.equal(rWith.manifest.tools.length, 3);
   assert.ok(rWith.manifest.tools.every((t) => t.requiresApproval === true), "command tools are gated");
@@ -466,7 +466,7 @@ test("allowlist: buildTools honors cfg.plugins.allowedCommands (sanitized)", asy
     JSON.parse(fs.readFileSync(new URL("../examples/plugins/lrm-status.json", import.meta.url), "utf8"))
   );
   const info = await buildTools({
-    cfg: { plugins: { enabled: true, allowedCommands: ["roforge", "lrm", "Evil;rm", "/bin/sh"] } },
+    cfg: { plugins: { enabled: true, allowedCommands: ["shipdock", "lrm", "Evil;rm", "/bin/sh"] } },
     cwd,
     bridgeServer: null,
     luauAnalyzePath: null,

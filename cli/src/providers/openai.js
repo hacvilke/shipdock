@@ -151,7 +151,7 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
           : "rate limit";
         throw new ProviderError(
           `Rate limit hit (${which}).${wait ? ` Wait ~${wait}s` : " Wait ~30s"} and send the message again` +
-            (which.includes("token") ? " — the output cap per request is set to fit your tier (see `roforge providers` for your model)" : "") +
+            (which.includes("token") ? " — the output cap per request is set to fit your tier (see `shipdock providers` for your model)" : "") +
             ". To switch: /model <provider:slug> (e.g. /model gemini:gemini-2.5-flash).",
           { kind: ERROR_KINDS.RATE_LIMIT, retryable: true, status: res.status, providerId, model: params.model }
         );

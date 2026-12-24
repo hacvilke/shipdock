@@ -1,6 +1,6 @@
 // Hidden stdin prompt for secrets (API keys, vault passphrases).
 //
-// Extracted from bin/roforge.js `login` (Phase 4E) so the credentials
+// Extracted from bin/shipdock.js `login` (Phase 4E) so the credentials
 // commands share the exact same behaviour: raw mode hides typed input
 // on TTYs; legacy consoles without raw mode fall back to a visible
 // paste instead of crashing. Writes the label to stderr so stdout

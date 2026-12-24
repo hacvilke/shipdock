@@ -1,4 +1,4 @@
-// RoForge Skills — ECC-style progressive disclosure.
+// ShipDock Skills — ECC-style progressive disclosure.
 // A skill is a folder cli/src/skills/<name>/SKILL.md with YAML-ish frontmatter:
 //   ---
 //   name: obby-course
@@ -7,7 +7,7 @@
 //   (markdown body — procedural how-to)
 //
 // Level 1 (always in context): name + description, one line each.
-// Level 2 (on demand): full body, loaded by the agent via the roforge_skill tool.
+// Level 2 (on demand): full body, loaded by the agent via the shipdock_skill tool.
 // Skills are trusted local files shipped with the CLI — no code, no network.
 
 import fs from "node:fs";
@@ -64,8 +64,8 @@ export function skillIndexText({ baseDir } = {}) {
   const skills = listSkills({ baseDir });
   if (!skills.length) return "";
   return (
-    "## Skills (how-to playbooks — load with the roforge_skill tool)\n" +
-    "Before starting a build task, scan this list. If a skill matches the work, call roforge_skill with its name FIRST and follow the playbook — it encodes exact tool sequences, attribute contracts, and known pitfalls:\n" +
+    "## Skills (how-to playbooks — load with the shipdock_skill tool)\n" +
+    "Before starting a build task, scan this list. If a skill matches the work, call shipdock_skill with its name FIRST and follow the playbook — it encodes exact tool sequences, attribute contracts, and known pitfalls:\n" +
     skills.map((s) => `- ${s.name} — ${s.description}`).join("\n")
   );
 }

@@ -1,4 +1,4 @@
-# Self-hosting the RoForge backend
+# Self-hosting the ShipDock backend
 
 Requirements: **Node.js ≥ 18.17** (no npm dependencies).
 
@@ -8,7 +8,7 @@ Requirements: **Node.js ≥ 18.17** (no npm dependencies).
 cd server
 export ROFORGE_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
 npm start
-# → [roforge] listening on http://0.0.0.0:8787
+# → [shipdock] listening on http://0.0.0.0:8787
 ```
 
 `ROFORGE_SECRET` keeps session tokens valid across restarts — always set it.
@@ -27,10 +27,10 @@ First login with a username creates the account (MVP behavior — see
 
 ## 3. Connect the plugin
 
-1. In Roblox Studio: **File → Plug-ins → Manage**, install `client/dist/RoForge.rbxm`
-   (build it first: `cd client && rojo build -o dist/RoForge.rbxm`).
+1. In Roblox Studio: **File → Plug-ins → Manage**, install `client/dist/ShipDock.rbxm`
+   (build it first: `cd client && rojo build -o dist/ShipDock.rbxm`).
 2. Enable HTTP: **Game Settings → Security → Allow HTTP Requests**.
-3. Open the **RoForge** toolbar button → **Settings** tab:
+3. Open the **ShipDock** toolbar button → **Settings** tab:
    - Provider: `anthropic` (or `openai`)
    - Model API key: your key (stays on your machine)
    - Backend URL: `http://127.0.0.1:8787` (or your hosted address)

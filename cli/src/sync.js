@@ -1,6 +1,6 @@
 // ShipDock Studio synchronization (Phase 3, Milestone D) — incremental,
 // bidirectional SCRIPT-SOURCE sync between a place file on disk and the
-// live Studio place (via the RoForge Bridge), with change tracking,
+// live Studio place (via the ShipDock Bridge), with change tracking,
 // conflict detection, and interrupted-operation recovery.
 //
 // Scope, honestly: script sources only. Instance-tree/property drift is

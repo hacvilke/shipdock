@@ -1,4 +1,4 @@
-# RoForge plugins (strict declarative system)
+# ShipDock plugins (strict declarative system)
 
 A plugin is a **JSON file**. There is no other format.
 
@@ -20,7 +20,7 @@ The four actions:
 | action | does | restrictions |
 |---|---|---|
 | `http` | one HTTPS request | public host only (localhost / RFC1918 / `*.local` rejected at load time), default port 443, GET/POST/PUT, literal headers, `{{arg}}` placeholders only for declared args |
-| `command` | run one allowlisted binary | default allowlist: `roforge` only; argv array (no shell, no metacharacters); 30 s timeout |
+| `command` | run one allowlisted binary | default allowlist: `shipdock` only; argv array (no shell, no metacharacters); 30 s timeout |
 | `read-file` | read one project file | fixed relative path in the manifest, no `..`, resolved inside the project root, ≤ 1 MB (default 256 KB) |
 | `transform` | fill a template with args | `{{arg}}` placeholders only for declared args; no other syntax |
 
@@ -91,7 +91,7 @@ Rules the validator enforces:
 
 - `game-stats.json` — one `http` GET tool against a public Roblox endpoint.
 - `place-helper.json` — one `read-file`, one `transform`, one `command`
-  (`roforge --version`) tool.
+  (`shipdock --version`) tool.
 
 To try one: copy it into your project's `plugins/` folder and start the TUI —
 the status line shows `plugins: <name>@<version>` and the new tools appear in
@@ -99,11 +99,11 @@ the tool list.
 
 ## Extending the command allowlist
 
-The default `command` allowlist is `roforge` only. To let plugins run other
+The default `command` allowlist is `shipdock` only. To let plugins run other
 binaries, set `plugins.allowedCommands` in `~/.roforge/config.json`:
 
 ```json
-{ "plugins": { "allowedCommands": ["roforge", "lrm"] } }
+{ "plugins": { "allowedCommands": ["shipdock", "lrm"] } }
 ```
 
 Entries must match `^[a-z0-9._-]{1,32}$` (anything else is dropped). Adding a
@@ -120,7 +120,7 @@ content-addressed version control with no central server. It fits the
 project history:
 
 ```json
-{ "plugins": { "allowedCommands": ["roforge", "lrm"] } }
+{ "plugins": { "allowedCommands": ["shipdock", "lrm"] } }
 ```
 
 then copy `cli/examples/plugins/lrm-status.json` into your project's

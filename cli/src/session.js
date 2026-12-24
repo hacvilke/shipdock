@@ -1,5 +1,5 @@
 // Session: wires config + provider + tools + UI events into a working agent.
-// Used by both the interactive TUI and the one-shot `roforge chat` mode.
+// Used by both the interactive TUI and the one-shot `shipdock chat` mode.
 import { buildTools } from "./tools/index.js";
 import { runAgent } from "./agent.js";
 import { resolveRoute, createRoutedProvider, getAdapter, adapterIds } from "./providers/index.js";
@@ -91,23 +91,23 @@ export class Session {
   systemPrompt() {
     const studio = [];
     if (this.studioInfo.mcp) studio.push(`Studio's built-in MCP server is connected (${this.studioInfo.mcpToolCount} tools, prefix "studio_").`);
-    if (this.studioInfo.bridge) studio.push("The RoForge Bridge plugin is available (forge_* tools) — it connects when Studio is open and the bridge plugin is active.");
+    if (this.studioInfo.bridge) studio.push("The ShipDock Bridge plugin is available (forge_* tools) — it connects when Studio is open and the bridge plugin is active.");
     const caps = (this.studioInfo.mcpCapture || []).map((n) => `studio_${n}`).join(", ");
     if (caps) studio.push(`Studio's MCP exposes vision tools (${caps}) — they return an image you can SEE; prefer them for visual checks.`);
     if (!studio.length) {
       studio.push(
         "No Studio connection yet — forge_* tools will error until Studio is connected. " +
-          "If the user asks how to connect, give EXACTLY these steps (do not invent others — the RoForge " +
-          "Bridge plugin is NOT in the Roblox Toolbox): (1) run `roforge install-plugin` to install the " +
+          "If the user asks how to connect, give EXACTLY these steps (do not invent others — the ShipDock " +
+          "Bridge plugin is NOT in the Roblox Toolbox): (1) run `shipdock install-plugin` to install the " +
           "bundled plugin into Studio's plugins folder, or in Studio use File → Plugins → Manage Plugins → " +
-          "Install File… with studio-bridge/dist/RoForgeBridge.rbxm from https://github.com/hacvilke/roforge; " +
-          "(2) open the RoForge Bridge dock and paste the bridge token shown by `roforge studio` (or in this " +
+          "Install File… with studio-bridge/dist/ShipDockBridge.rbxm from https://github.com/hacvilke/roforge; " +
+          "(2) open the ShipDock Bridge dock and paste the bridge token shown by `shipdock studio` (or in this " +
           "TUI's /studio output); (3) the status turns green when connected. Alternative: enable Studio's " +
           "built-in MCP (File → Studio Settings → Beta Features → MCP Server) — no plugin needed."
       );
     }
 
-    return `You are ShipDock (formerly RoForge — same local engine, new name), a local AI development environment for Roblox games, running on the user's machine (Claude-Code-style). You work on three surfaces, most-local first:
+    return `You are ShipDock a local AI development environment for Roblox games, running on the user's machine (Claude-Code-style). You work on three surfaces, most-local first:
 
 1. PLACE FILES (on disk): .rbxl/.rbxlx/.rbxm/.rbxmx in ${this.cwd}. Use place_inspect FIRST to understand the whole game (scripts, require graph, remotes, DataStores, warnings, game systems, UI hierarchy), then place_query_context "<words from the request>" to rank the relevant scripts/remotes/UI with their dependency closure (requires, required-by, same-remote peers) — read the suggested files before editing. place_tree / place_read to navigate, place_write_script / place_diff to change and compare, place_lint as the quality gate, place_merge to import models. This works WITHOUT Studio open — prefer it whenever the task is about a place file.
 2. PROJECT FILES (on disk): the user's Rojo project. Edit .lua/.json/.md files with project_read / project_edit / project_write, discover with project_tree / project_search, and run builds/checks with project_run (e.g. "rojo build -o dist/game.rbxl").
@@ -130,7 +130,7 @@ Rules:
 - After project_write / project_edit, verify: re-read the file or run the analyzer (luau_analyze) / build (project_run) when that makes sense.
 - If a tool returns ERROR, read the message and adapt. Never repeat the exact same failing call.
 - Roblox specifics: current Luau (task.*, string methods, continue), current Roblox APIs, ServerScriptService vs ReplicatedStorage scoping, Rojo conventions.
-- If the user wants a GAME (obby, tycoon, racing, etc.), first suggest the working skeleton: roforge scaffold obby (it pushes a playable obby (checkpoints, coins, DataStore saves, gamepass shop, HUD) into the place — then extend that with tools. Don't build game systems from scratch when a scaffold exists.
+- If the user wants a GAME (obby, tycoon, racing, etc.), first suggest the working skeleton: shipdock scaffold obby (it pushes a playable obby (checkpoints, coins, DataStore saves, gamepass shop, HUD) into the place — then extend that with tools. Don't build game systems from scratch when a scaffold exists.
 - 3D models: call forge_import ONCE with a full JSON scene (a Model whose Part children carry Size {X,Y,Z}, Position {X,Y,Z}, Color {R,G,B} (0-1 floats), Material, Anchored=true). The part color property is named Color — there is no Color3 property on parts. NEVER build a model with repeated forge_create calls — that produces broken, floating geometry. If you must use forge_create, pass Size and Position in properties in the same call.
 - After building or changing anything visual, call forge_viewport with {small: true} to SEE the result, then fix what looks wrong. Do not delete or rebuild what you made unless the user asks — if a part looks wrong, move or resize it.
 - Be concise. Show code only when the user asks or right after you wrote it.
@@ -218,7 +218,7 @@ Current state:
       const prov = this.cfg.provider && this.cfg.provider !== "auto" ? this.cfg.provider : "auto";
       throw new Error(
         `No API key found for ${prov === "auto" ? "any provider" : prov}. ` +
-          `Run \`roforge login --provider <${adapterIds().join("|")}>\` ` +
+          `Run \`shipdock login --provider <${adapterIds().join("|")}>\` ` +
           "(free keys: aistudio.google.com, console.groq.com, openrouter.ai) or set the " +
           "matching *_API_KEY env var / key in your config."
       );
@@ -309,7 +309,7 @@ Current state:
   // Render the conversation as a Markdown transcript (for /save).
   transcript() {
     const lines = [
-      "# RoForge session transcript",
+      "# ShipDock session transcript",
       "",
       `- Model: ${this.model} (${this.providerName})`,
       `- Project: ${this.cwd}`,
@@ -324,7 +324,7 @@ Current state:
       if (item.role === "user") {
         lines.push("## You", "", item.text, "");
       } else if (item.role === "assistant") {
-        if (item.text) lines.push("## RoForge", "", item.text, "");
+        if (item.text) lines.push("## ShipDock", "", item.text, "");
         if (item.calls && item.calls.length) {
           lines.push("### Tool calls");
           for (const c of item.calls) {

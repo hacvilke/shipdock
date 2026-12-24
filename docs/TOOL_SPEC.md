@@ -1,6 +1,6 @@
-# RoForge Tool Specification
+# ShipDock Tool Specification
 
-A tool is the unit of capability the model can invoke. RoForge has two tool
+A tool is the unit of capability the model can invoke. ShipDock has two tool
 families that the agent merges into one schema list per request.
 
 ## Contract
@@ -33,7 +33,7 @@ Rules:
 
 ## Adding a LOCAL tool (client)
 
-`client/src/Root/RoForge/Tools/LocalTools.lua` — append to the `TOOLS` table:
+`client/src/Root/ShipDock/Tools/LocalTools.lua` — append to the `TOOLS` table:
 
 ```lua
 {
@@ -58,7 +58,7 @@ Rules:
 },
 ```
 
-Rebuild with Rojo (`rojo build -o dist/RoForge.rbxm`). Local tools never touch the
+Rebuild with Rojo (`rojo build -o dist/ShipDock.rbxm`). Local tools never touch the
 network — keep it that way (that's what makes them fast and offline-safe).
 
 ## Adding a SERVER tool (backend)

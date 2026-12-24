@@ -44,8 +44,8 @@ end
   or anything that violates Roblox ToS (real-money trading, selling accounts/items
   off-platform). A game that's fun free + cheap fair perks is the meta.
 
-## The Pro product (RoForge itself)
-RoForge Pro is a one-time 999 R$ gamepass-style entitlement on the developer's account —
+## The Pro product (ShipDock itself)
+ShipDock Pro is a one-time 999 R$ gamepass-style entitlement on the developer's account —
 local-first features (offline tooling, extended limits). That's the product's own
 monetization; in-place game monetization is what THIS skill builds for the user's games.
 

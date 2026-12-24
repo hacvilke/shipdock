@@ -1,4 +1,4 @@
--- RoForge — Studio file-plugin entry point.
+-- ShipDock — Studio file-plugin entry point.
 --
 -- Studio runs this script when the .rbxm is loaded as a file plugin, with
 -- the `plugin` global bound to this plugin's Plugin instance. If this model
@@ -9,12 +9,12 @@ if plugin == nil then
 	return
 end
 
-local RoForge = require(script:WaitForChild("RoForge"))
+local ShipDock = require(script:WaitForChild("ShipDock"))
 
-local ok, err = xpcall(RoForge.start, function(e)
+local ok, err = xpcall(ShipDock.start, function(e)
 	-- capture the throw-site stack so failures in Output point at the exact line
 	return tostring(e) .. "\n" .. debug.traceback("", 2)
 end, plugin)
 if not ok then
-	warn("[RoForge] failed to start: " .. tostring(err))
+	warn("[ShipDock] failed to start: " .. tostring(err))
 end

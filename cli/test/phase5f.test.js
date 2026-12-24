@@ -207,7 +207,7 @@ test("phase5f: spawned `doctor` exits 0 and never prints the fake configured key
   fs.writeFileSync(path.join(cfgDir, "config.json"), JSON.stringify({ geminiKey: "fake-gemini-secret-123" }));
   const env = { ...process.env, ROFORGE_CONFIG_DIR: cfgDir };
   delete env.GEMINI_API_KEY; delete env.OPENAI_API_KEY; delete env.ANTHROPIC_API_KEY;
-  const r = spawnSync(process.execPath, [path.join(ROOT, "cli", "bin", "roforge.js"), "doctor"], { cwd: dir, encoding: "utf8", timeout: 30000, env });
+  const r = spawnSync(process.execPath, [path.join(ROOT, "cli", "bin", "shipdock.js"), "doctor"], { cwd: dir, encoding: "utf8", timeout: 30000, env });
   assert.equal(r.status, 0, String(r.stderr || "").slice(0, 300));
   assert.match(r.stdout, /configured/i);
   assert.ok(!String(r.stdout).includes("fake-gemini-secret-123"), "doctor must not print key material");

@@ -7,7 +7,7 @@ description: Build or extend obby/obstacle-course games (platforms, lava, coins,
 
 ## First: use the scaffold
 If the place does not already contain an `Obby` model in Workspace, tell the user to run
-`roforge scaffold obby` (terminal) — it pushes a playable, monetizable obby with all
+`shipdock scaffold obby` (terminal) — it pushes a playable, monetizable obby with all
 gameplay scripts wired. Then extend it. Never hand-build the gameplay scripts from
 scratch: the scaffold's scripts live in `ServerScriptService.ObbyScripts` (ObbyData,
 ObbyGameplay, ObbyShop) and read the attribute contract below.

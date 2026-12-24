@@ -1,5 +1,5 @@
 // Roblox API tools, run locally against official public endpoints.
-const UA = "RoForge/0.2 (+local; roblox studio agent)";
+const UA = "ShipDock/0.2 (+local; roblox studio agent)";
 
 async function robloxGet(url, timeoutMs = 10000) {
   const res = await fetch(url, {

@@ -1,7 +1,7 @@
 {
-  "name": "roforge-server",
+  "name": "shipdock-server",
   "version": "0.1.0",
-  "description": "RoForge backend — tool runtime for the RoForge Studio plugin. Zero runtime dependencies.",
+  "description": "ShipDock backend — tool runtime for the ShipDock Studio plugin. Zero runtime dependencies.",
   "type": "module",
   "main": "src/index.js",
   "scripts": {

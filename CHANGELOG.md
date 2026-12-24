@@ -3,6 +3,27 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.28.0 — 2026-12-21 — ShipDock cleanup: one brand, no paid tier
+
+ShipDock is now the only name, everywhere: the `roforge` command
+alias is removed (the binary is `shipdock`; install with
+`npm i -g shipdock-cli`), the Studio plugins install as
+`ShipDockBridge.rbxm`/`ShipDock.rbxm`, and user-facing text, docs,
+and environment variables use ShipDock (legacy `ROFORGE_*` env vars
+and the old `~/.roforge` config directory are still read silently
+for compatibility). The paid entitlement system is removed
+end-to-end: the `pro` command, the `forge_pro`,
+`forge_pro_features`, `forge_cloud_snapshot`,
+`forge_cloud_restore`, and `forge_team_share` bridge tools, the
+closed-module loader seam, the plugin license fields, the HQ pass
+storefront place, and the Pro license file. Limits that were gated
+(export depth 10, import 2500 nodes, viewport 1920x1080) are now
+the defaults for everyone. Internal Phase 3-5 planning/audit
+documents and probe scripts are removed from the repo; `server/`
+(self-hostable backend) is kept and rebranded to `shipdock-server`.
+Suites: CLI 376 pass / 1 skipped / 377; server 26/26; Lua
+require/API checkers clean.
+
 ## 0.27.0 — 2026-12-21 — Post-G hardening: the last 10 Low findings closed
 
 The ten Low findings left open at 0.26.0 are now fixed, each with a
@@ -1160,9 +1181,6 @@ API dump + official docs. Four real bugs found and fixed:
   setting is on).
 
 ### Improved
-- Bridge dock hint text: what to paste, that the Pro id fields stay blank
-  unless you published the RoForge Pro pass, and the HTTP-requests
-  setting.
 
 ### CI
 - New static checker (`check_luau_api.mjs`) fails the build on string
@@ -1284,8 +1302,7 @@ with the rebuilt `studio-bridge/dist` and `client/dist`.
   Rojo merges into a single `ModuleScript` with its siblings as children —
   the tree the Lua `require`s already expect.
 - Rebuilt `studio-bridge/dist/RoForgeBridge.rbxm` (10 instances),
-  `client/dist/RoForge.rbxm` (13 instances), and re-verified
-  `hq/dist/RoForgeHQ.rbxm`.
+  `client/dist/RoForge.rbxm` (13 instances).
 
 ## 0.3.8 — 2026-09-13
 
@@ -1345,23 +1362,6 @@ with the rebuilt `studio-bridge/dist` and `client/dist`.
 
 ## 0.3.6 — 2026-09-13
 
-### Added — Pro feature seams (open repo stays MIT; features live in the closed module)
-- **Four new bridge tools (29 `forge_*` total):** `forge_pro_features`
-  (read-only status of the closed component), `forge_cloud_snapshot`,
-  `forge_cloud_restore` (approval-gated), `forge_team_share` (approval-gated).
-  Free users / absent module get a clean "Pro component not installed" or
-  "requires the RoForge Pro pass" message — nothing errors.
-- **New MIT `ProModuleLoader`** (`studio-bridge/src/Root/Bridge/`): finds the
-  closed `RoForgeProModule` ModuleScript (bundled in the plugin for Pro builds,
-  or in `ReplicatedStorage` for in-place installs), validates its 11-function
-  contract, caches the result. Contains zero Pro logic — the open repo never
-  ships feature implementations.
-- **The closed Pro module now exists** in the private companion repo
-  `hacvilke/roforge-pro`: cloud snapshots (serialize → list → restore →
-  delete), team workspaces (share/list place & checkpoint refs), hosted MCP
-  relay (status/send). Local-first (in-place `RoForgeProStore` in
-  ReplicatedStorage), optional `backendUrl` mirror. **The pass id goes in the
-  module's SETTINGS block** (or via `configure()` from the plugin).
 
 ### Added — strict declarative plugin system (CLI)
 - **JSON-only plugins** in `<project>/plugins/*.json` and
@@ -1381,34 +1381,11 @@ with the rebuilt `studio-bridge/dist` and `client/dist`.
   disables it.
 
 ### Fixed
-- Open `Pro.lua` `_devProductOwned` now handles all three real API shapes
-  (boolean, `{ IsPurchased = … }`, error) — previously "the call succeeded"
-  counted as owned. The stub in `pro_test.lua` covers the table + boolean
-  shapes; the closed suite covers all three.
 
 ### Tests
-- CLI 114/114 (20 new plugin-system tests), Pro suite 60/60 (25 new
-  loader checks: absent/present/non-Pro/bad-module/runtime-error),
+- CLI 114/114 (20 new plugin-system tests),
   server 21/21, PNG + DEFLATE valid, analyze gate clean, e2e demo OK.
-- Closed suite (private repo): 48/48.
 
-## 0.3.5 — 2026-09-13
-
-### Changed — Pro is now a single one-time pass
-- **One product instead of two**: RoForge Pro is the **999 R$ one-time game
-  pass** only. The "Pro month" repeatable dev product is retired (Roblox has
-  no real subscriptions — a repeatable product is just a re-purchase, and
-  one-time lowers the barrier for a dev tool).
-- HQ storefront is now a single "Get RoForge Pro" button; docs, README,
-  wiki, and the plugin's "Unlock Pro" hint all say one-time only.
-- **The dev-product entitlement path stays in the code** (`ProDevProductId`
-  in the plugin dock, `MarketplaceService` check in `Pro.lua`) — a future
-  team/subscription product re-enables with zero code change.
-- Rebuilt `RoForgeBridge.rbxm` (updated hint) + `RoForgeHQ.rbxm` (single
-  button); npm bundle re-synced.
-
-### Tests
-- All green: CLI 94/94, Pro 35/35, analyze gate, e2e demo.
 
 ## 0.3.4 — 2026-09-13
 
@@ -1436,35 +1413,6 @@ with the rebuilt `studio-bridge/dist` and `client/dist`.
 - 8 new tests (plugin install: per-OS target dirs, source resolution, copy
   behavior, npm↔repo parity, TUI token visibility) — CLI total **94/94**.
 
-## 0.3.3 — 2026-09-13
-
-### Added — RoForge Pro pass-gate (open-core monetization, no account needed)
-- **`Pro.lua` entitlement core** (`studio-bridge`): one place defines the
-  free/Pro limits and feature flags. Ownership is checked inside Studio via
-  `MarketplaceService` (game pass + re-purchasable monthly dev product),
-  cached 60s, graceful when the services are unavailable.
-- **Free → Pro limit raises, enforced in the plugin**: export depth 6→10,
-  import 500→2500 nodes, viewport 1280×720→1920×1080. Pro-only feature flags
-  (cloud snapshots, team workspaces, hosted MCP relay) are wired but off
-  until their closed-source components ship (see `LICENSE-PRO.md`).
-- **`forge_pro` tool** (25th `forge_*`, read-only, no approval gate): reports
-  Free/Pro, which pass the Studio user owns, and the active limits.
-- **Bridge dock**: FREE/PRO badge + **Pro Game Pass ID** / **Pro Dev Product
-  ID** fields (persisted in plugin Settings) — paste your ids once and
-  ownership checks just work.
-- **`roforge pro` CLI command**: prints the live license status. Attaches to
-  a running `roforge studio` bridge (new authenticated enqueue/job-status
-  endpoints on the bridge) or starts a short-lived one.
-- **`hq/` starter place**: the RoForge HQ experience — a tiny storefront
-  (one-time pass + monthly dev product buttons) with a step-by-step README
-  for creating the 499 R$ pass and 199 R$/month product in the Creator
-  Dashboard. Builds to `hq/dist/RoForgeHQ.rbxm`.
-- **Repo polish**: `LICENSE-PRO.md` (open-core boundary), `CONTRIBUTING.md`,
-  GitHub issue templates, README Pro section + layout, `ROFORGE_BRIDGE_TOKEN`
-  env override, CI Pro validation step.
-- **Tests**: 35-check Luau Pro suite (`validate_pro.mjs`, runs in CI under
-  standalone luau) + 6 new CLI tests for the attach path — CLI total is now
-  86/86.
 
 ## 0.3.2 — 2026-09-14
 

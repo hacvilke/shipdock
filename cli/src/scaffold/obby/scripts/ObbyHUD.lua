@@ -1,4 +1,4 @@
--- RoForge Obby scaffold — HUD (LocalScript in StarterPlayerScripts):
+-- ShipDock Obby scaffold — HUD (LocalScript in StarterPlayerScripts):
 -- coins + stage readout, updated from leaderstats.
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer

@@ -1,4 +1,4 @@
--- RoForge Obby scaffold — gameplay: coins, checkpoints, kill bricks,
+-- ShipDock Obby scaffold — gameplay: coins, checkpoints, kill bricks,
 -- moving platforms, respawn-at-checkpoint.
 --
 -- Parts are tagged with attributes (set in the scene):

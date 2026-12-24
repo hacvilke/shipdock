@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// RoForge plugin installer — thin wrapper over the shared installer
-// (cli/src/install.js), which `roforge install-plugin` uses too.
+// ShipDock plugin installer — thin wrapper over the shared installer
+// (cli/src/install.js), which `shipdock install-plugin` uses too.
 //
 // Usage:
 //   node scripts/install-plugin.mjs [bridge|client]
@@ -26,11 +26,11 @@ if (!PLUGINS[what]) {
 const src = findPluginSource(what);
 if (!src) {
   console.error("built plugin not found (no .rbxm in cli/dist or the repo dist/ folders).");
-  console.error("build it first, e.g.:  rojo build -o studio-bridge/dist/RoForgeBridge.rbxm studio-bridge/default.project.json");
+  console.error("build it first, e.g.:  rojo build -o studio-bridge/dist/ShipDockBridge.rbxm studio-bridge/default.project.json");
   process.exit(1);
 }
 
 const { dest } = installPlugin(what);
 console.log(`installed: ${dest}`);
 console.log(`(${PLUGINS[what].desc})`);
-console.log("open Roblox Studio → Plugins page and enable it, then run `roforge` in your terminal.");
+console.log("open Roblox Studio → Plugins page and enable it, then run `shipdock` in your terminal.");

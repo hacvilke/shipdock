@@ -55,7 +55,7 @@ function withAction(action) {
   return m;
 }
 function tmpdir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "roforge-sec-"));
+  return fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-sec-"));
 }
 
 // ---------- A. manifest attack surface ----------
@@ -129,14 +129,14 @@ test("A3: template injection — only declared args, nothing else", () => {
 
 test("A4: command — allowlist only, no shell metacharacters, arg bounds", () => {
   const c = (command, args = []) => validateManifest(withAction({ type: "command", command, args }));
-  assert.ok(c("roforge", ["--version"]).ok);
-  for (const bad of ["curl", "bash", "sh", "rm", "python", "/bin/sh", "roforge;rm", "lrm-not-allowed"]) {
+  assert.ok(c("shipdock", ["--version"]).ok);
+  for (const bad of ["curl", "bash", "sh", "rm", "python", "/bin/sh", "shipdock;rm", "lrm-not-allowed"]) {
     assert.ok(!c(bad, ["x"]).ok, `allowlist: ${bad}`);
   }
   for (const badArg of ["a; rm -rf /", "a | b", "a & b", "`id`", "$(id)", "a>b", "a<b", "a\nb", "a\rb", "a`b", "a$b"]) {
-    assert.ok(!c("roforge", [badArg]).ok, `metachar: ${JSON.stringify(badArg)}`);
+    assert.ok(!c("shipdock", [badArg]).ok, `metachar: ${JSON.stringify(badArg)}`);
   }
-  assert.ok(!c("roforge", new Array(33).fill("x")).ok, "arg count cap");
+  assert.ok(!c("shipdock", new Array(33).fill("x")).ok, "arg count cap");
 });
 
 test("A5: read-file — no traversal, no absolute, no tilde", () => {
@@ -273,7 +273,7 @@ test("B2: command — arg metacharacters from runtime args are inert (no shell)"
   const cwd = tmpdir();
   const bin = path.join(cwd, "bin");
   fs.mkdirSync(bin, { recursive: true });
-  const shim = path.join(bin, "roforge");
+  const shim = path.join(bin, "shipdock");
   // The shim prints its raw argv so we can verify injection stayed inert.
   fs.writeFileSync(shim, "#!/bin/sh\necho \"ARG0=$1\"\n");
   fs.chmodSync(shim, 0o755);
@@ -289,7 +289,7 @@ test("B2: command — arg metacharacters from runtime args are inert (no shell)"
           required: ["arg"],
           additionalProperties: false,
         },
-        action: { type: "command", command: "roforge", args: ["{{arg}}"], output_max_chars: 500 },
+        action: { type: "command", command: "shipdock", args: ["{{arg}}"], output_max_chars: 500 },
       },
     ],
   });
@@ -302,14 +302,14 @@ test("B2: command — arg metacharacters from runtime args are inert (no shell)"
   try {
     process.env.ROFORGE_PLUGINS_DIR = dir;
     const out = loadPlugins({});
-    res = await out.tools[0].execute({ arg: "x; touch /tmp/pwned_roforge" });
+    res = await out.tools[0].execute({ arg: "x; touch /tmp/pwned_shipdock" });
   } finally {
     process.env.PATH = savedPath;
     if (saved === undefined) delete process.env.ROFORGE_PLUGINS_DIR;
     else process.env.ROFORGE_PLUGINS_DIR = saved;
   }
-  assert.match(res, /ARG0=x; touch \/tmp\/pwned_roforge/, "payload passed as one literal argv");
-  assert.ok(!fs.existsSync("/tmp/pwned_roforge"), "injection did not execute");
+  assert.match(res, /ARG0=x; touch \/tmp\/pwned_shipdock/, "payload passed as one literal argv");
+  assert.ok(!fs.existsSync("/tmp/pwned_shipdock"), "injection did not execute");
 });
 
 test("B3: http — redirect to private/loopback is refused (SSRF hop guard)", async () => {

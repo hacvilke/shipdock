@@ -458,7 +458,7 @@ local function studioCaptureBytes(w, h)
 end
 
 local function forgeScreenshot(args)
-	local name = tostring(args.name or ("roforge_" .. tostring(os.time()))):gsub("[^%w%-_]", "_")
+	local name = tostring(args.name or ("shipdock_" .. tostring(os.time()))):gsub("[^%w%-_]", "_")
 	local w = tonumber(args.width) or 1280
 	local h = tonumber(args.height) or 720
 	local bytes, capErr = studioCaptureBytes(w, h)
@@ -467,7 +467,7 @@ local function forgeScreenshot(args)
 			plugin:WriteFile("Screenshots/" .. name .. ".png", bytes)
 		end)
 		if okW then
-			return ("Screenshot saved to the RoForge plugin storage folder (Screenshots/%s.png) — open it via Manage Plugins → the RoForge plugin → folder icon.")
+			return ("Screenshot saved to the ShipDock plugin storage folder (Screenshots/%s.png) — open it via Manage Plugins → the ShipDock plugin → folder icon.")
 				:format(name)
 				.. " (Vision of the viewport goes through the bridge — ask for forge_viewport.)"
 		end

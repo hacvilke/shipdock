@@ -1,4 +1,4 @@
--- RoForge Obby scaffold — player data (leaderstats + DataStore).
+-- ShipDock Obby scaffold — player data (leaderstats + DataStore).
 --
 -- DataStore requires: the place to have DataStore enabled (File > Game
 -- Settings > Security > "Enable Studio Access to API Services"). If it's
@@ -7,7 +7,7 @@
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 
-local STORE_NAME = "RoForgeObby_v1"
+local STORE_NAME = "ShipDockObby_v1"
 local dataStore = nil
 
 do

@@ -67,7 +67,7 @@ local function build(n, byteFn)
 end
 
 -- A: repetitive (long matches)
-runCase("A", string.rep("Hello, RoForge! ", 1000))
+runCase("A", string.rep("Hello, ShipDock! ", 1000))
 
 -- B: all 256 byte values, 400 rounds (uniform distribution, weak matches)
 runCase("B", string.rep(build(256, function(i)

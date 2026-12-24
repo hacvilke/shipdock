@@ -8,7 +8,7 @@ import path from "node:path";
 
 // isolate any config-file writes before config.js is imported (it reads
 // ROFORGE_CONFIG_DIR at module load)
-const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-prov-test-"));
+const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), "shipdock-prov-test-"));
 process.env.ROFORGE_CONFIG_DIR = tmpCfg;
 
 const { resolveConfig, effectiveProvider, modelFor, parseModelRef, PROVIDERS } = await import("../src/config.js");

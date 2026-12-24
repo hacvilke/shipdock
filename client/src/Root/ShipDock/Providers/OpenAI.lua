@@ -1,6 +1,6 @@
 -- OpenAI Chat Completions API adapter (tools / function calling).
 -- Direct call from Studio: the Authorization header goes straight to
--- api.openai.com. It never touches the RoForge backend or any proxy.
+-- api.openai.com. It never touches the ShipDock backend or any proxy.
 
 local HttpService = game:GetService("HttpService")
 local Http = require(script.Parent.Parent.Http)

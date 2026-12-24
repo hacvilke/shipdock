@@ -1,4 +1,4 @@
-// Local Studio bridge: a tiny HTTP server on 127.0.0.1 that the RoForge
+// Local Studio bridge: a tiny HTTP server on 127.0.0.1 that the ShipDock
 // Bridge plugin (installed in Studio) polls for commands.
 //
 // Protocol (see docs/BRIDGE.md):
@@ -76,10 +76,10 @@ export class BridgeServer {
 
     try {
       if (req.method === "GET" && path === "/health") {
-        return json(res, 200, { ok: true, service: "roforge-bridge", connected: this.connected, port: this.port });
+        return json(res, 200, { ok: true, service: "shipdock-bridge", connected: this.connected, port: this.port });
       }
       if (!this._authorized(req)) {
-        return json(res, 401, { error: "unauthorized — use the token printed by roforge (or `roforge studio`)", code: "UNAUTHORIZED" });
+        return json(res, 401, { error: "unauthorized — use the token printed by shipdock (or `shipdock studio`)", code: "UNAUTHORIZED" });
       }
       this.lastSeenAt = Date.now();
 
@@ -141,8 +141,7 @@ export class BridgeServer {
         return;
       }
 
-      // Enqueue a job from an authenticated client (used by `roforge pro`
-      // attaching to an already-running bridge). The plugin still discovers
+      // Enqueue a job from an authenticated client. The plugin still discovers
       // it via the normal GET /jobs claim path.
       if (req.method === "POST" && path === "/v1/bridge/jobs/enqueue") {
         let body = {};
@@ -231,7 +230,7 @@ export class BridgeServer {
         return resolve({
           ok: false,
           error:
-            "Studio bridge is not connected. Open Roblox Studio with the RoForge Bridge plugin active " +
+            "Studio bridge is not connected. Open Roblox Studio with the ShipDock Bridge plugin active " +
             `(bridge: http://${this.host}:${this.port}).`,
         });
       }

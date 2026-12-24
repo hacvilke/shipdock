@@ -1,5 +1,5 @@
 // Studio sync tools (Phase 3, Milestone D) — script-source sync between a
-// place file and live Studio over the RoForge Bridge tier.
+// place file and live Studio over the ShipDock Bridge tier.
 //
 // The bridge adapter talks to the plugin via bridgeServer.submit():
 //   • enumeration: one fixed READ-ONLY Luau snippet via forge_run that
@@ -118,10 +118,10 @@ export function syncTools({ cwd, bridgeServer }) {
   const root = path.resolve(cwd);
   const adapterOrError = () => {
     if (!bridgeServer) {
-      return { error: "ERROR: script sync needs the RoForge Bridge tier (forge_* tools). The built-in MCP tier has no guaranteed script enumeration/write contract. Start Studio with the Bridge plugin active (`shipdock studio` prints the token/port), or work file-side with place_inspect / txn_apply." };
+      return { error: "ERROR: script sync needs the ShipDock Bridge tier (forge_* tools). The built-in MCP tier has no guaranteed script enumeration/write contract. Start Studio with the Bridge plugin active (`shipdock studio` prints the token/port), or work file-side with place_inspect / txn_apply." };
     }
     if (!bridgeServer.connected) {
-      return { error: "ERROR: Studio bridge is not connected (the plugin has not polled recently). Open Roblox Studio with the RoForge Bridge plugin active and the dock connected, then retry. Disk-side state is still available via studio_sync_status." };
+      return { error: "ERROR: Studio bridge is not connected (the plugin has not polled recently). Open Roblox Studio with the ShipDock Bridge plugin active and the dock connected, then retry. Disk-side state is still available via studio_sync_status." };
     }
     return { adapter: createBridgeAdapter(bridgeServer) };
   };

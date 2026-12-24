@@ -38,8 +38,8 @@ test("registry exposes schemas for every tool", () => {
 });
 
 test("echo tool roundtrips", async () => {
-  const out = await getTool("echo").execute({ text: "hello roforge" });
-  assert.equal(out, "hello roforge");
+  const out = await getTool("echo").execute({ text: "hello shipdock" });
+  assert.equal(out, "hello shipdock");
 });
 
 test("roblox_game_lookup rejects bad args", async () => {

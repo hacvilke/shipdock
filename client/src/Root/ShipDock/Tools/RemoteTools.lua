@@ -1,11 +1,11 @@
--- Remote tools: executed on the RoForge backend (server-side capabilities
+-- Remote tools: executed on the ShipDock backend (server-side capabilities
 -- like web search and Roblox API lookups that Studio cannot do itself).
 --
 -- What goes over the wire: session token + tool name + JSON args. That is
 -- everything. The model API key is NEVER part of these requests, and chat
 -- content is never sent to the backend.
 
--- Http is a child of the RoForge module (Tools' parent), not of Tools.
+-- Http is a child of the ShipDock module (Tools' parent), not of Tools.
 local Http = require(script.Parent.Parent.Http)
 
 local RemoteTools = {}

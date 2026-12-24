@@ -1,9 +1,9 @@
--- RoForge configuration.
+-- ShipDock configuration.
 --
 -- SECURITY NOTE: the model API key is stored locally on the user's machine via
 -- Plugin:SetSetting (Roblox keeps these in the user's own Studio settings on
 -- their computer). It is sent ONLY to the model provider, never to the
--- RoForge backend, never to a proxy, and never into URLs or error messages.
+-- ShipDock backend, never to a proxy, and never into URLs or error messages.
 
 local Config = {}
 
@@ -54,7 +54,7 @@ function Config.save(plugin, cfg)
 			plugin:SetSetting(settingName, tostring(cfg[key] or ""))
 		end)
 		if not ok then
-			warn(("[RoForge] could not save setting %s: %s"):format(settingName, tostring(err)))
+			warn(("[ShipDock] could not save setting %s: %s"):format(settingName, tostring(err)))
 		end
 	end
 end

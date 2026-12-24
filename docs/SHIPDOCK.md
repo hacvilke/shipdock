@@ -1,11 +1,11 @@
 # ShipDock — architecture & workflow
 
-ShipDock (formerly **RoForge** — same local engine, evolved) is a
+ShipDock is a
 **local-first AI development environment for complete Roblox games**. You
 load a game, describe the work ("redesign inventory, add trading, fix the
 shop, update the UI, test it, prepare publishing"), and the agent inspects
 the actual project, plans, edits, builds, verifies, and only then reports
-done. RoForge's working foundation (local CLI/TUI agent, providers, bridge
+done. ShipDock's working foundation (local CLI/TUI agent, providers, bridge
 plugin, MCP tier, Rojo project tools, skills, ShipDock Cloud integration)
 is preserved; ShipDock adds the missing core: **understanding and editing
 Roblox place files locally, without Studio open**.
@@ -117,7 +117,7 @@ never touches credentials beyond sending the key to its intended API
 
 ## Interface decision: extend the TUI, don't replace it
 
-RoForge's TUI already has a flicker-free LiveRegion renderer, streaming
+ShipDock's TUI already has a flicker-free LiveRegion renderer, streaming
 markdown, numbered expandable tool output, approval prompts, and slash
 commands. Replacing it with a web IDE would discard working infrastructure
 and break the zero-backend/local-first property. ShipDock therefore
@@ -358,7 +358,7 @@ OPEN pending user-supplied Studio + scoped test credentials.
 
 ## Compatibility
 
-`roforge` remains a fully working alias (same binary): commands, config
+`shipdock` remains a fully working alias (same binary): commands, config
 (`~/.roforge` honored, `ROFORGE_*` env honored), plugin file
-(`RoForgeBridge.rbxm`), and `forge_*` tool names are unchanged. New
+(`ShipDockBridge.rbxm`), and `forge_*` tool names are unchanged. New
 installs use `shipdock`, `~/.shipdock`, and `SHIPDOCK_*` env where added.

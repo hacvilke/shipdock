@@ -1,6 +1,6 @@
 -- Dock UI: two tabs (Chat / Settings), a chat log, and a settings form.
 -- The UI is intentionally dumb: it renders events and forwards user input to
--- the hooks passed in from RoForge.lua (which owns the agent loop).
+-- the hooks passed in from ShipDock.lua (which owns the agent loop).
 
 local UI = {}
 
@@ -93,7 +93,7 @@ function UI.init(dock, hooks)
 		if kind == "user" then
 			bg, fg, prefix = COLORS.UserBubble, COLORS.Text, "You"
 		elseif kind == "assistant" then
-			bg, fg, prefix = COLORS.Panel, COLORS.Text, "RoForge"
+			bg, fg, prefix = COLORS.Panel, COLORS.Text, "ShipDock"
 		elseif kind == "tool" then
 			bg, fg, prefix = COLORS.ToolBubble, COLORS.Dim, "tool"
 		elseif kind == "error" then
@@ -152,7 +152,7 @@ function UI.init(dock, hooks)
 		BorderMode = Enum.BorderMode.Inset,
 		Font = FONT,
 		PlaceholderColor3 = COLORS.Dim,
-		PlaceholderText = "Ask RoForge to do something in this place…",
+		PlaceholderText = "Ask ShipDock to do something in this place…",
 		Size = UDim2.new(1, -86, 1, -10),
 		Position = UDim2.new(0, 5, 0, 5),
 		Text = "",
@@ -296,7 +296,7 @@ function UI.init(dock, hooks)
 	addRow("Model provider  (anthropic | openai)", cfg0.Provider)
 	addRow("Model  (blank = provider default)", cfg0.Model, "claude-sonnet-4-5 / gpt-4.1 / …")
 	addRow("Model API key  (stays on this machine)", cfg0.ApiKey, "sk-ant-… / sk-…")
-	addRow("RoForge backend URL", cfg0.BackendUrl, "http://127.0.0.1:8787")
+	addRow("ShipDock backend URL", cfg0.BackendUrl, "http://127.0.0.1:8787")
 	addRow("Backend session token  (POST /v1/auth/login)", cfg0.SessionToken, "rf1.…")
 	addRow("Max tool iterations  (1-25)", tostring(cfg0.MaxIterations))
 
@@ -319,7 +319,7 @@ function UI.init(dock, hooks)
 	addButton("Test backend", COLORS.Dim, function()
 		statusLabel.Text = "Testing backend…"
 		task.spawn(function()
-			-- Http is a child of the RoForge module (UI's parent), not two levels up.
+			-- Http is a child of the ShipDock module (UI's parent), not two levels up.
 			local Http = require(script.Parent.Http)
 			local url = trim(rows[4].Text or "")
 			while url:sub(-1) == "/" do
@@ -417,7 +417,7 @@ function UI.init(dock, hooks)
 	setTab("chat")
 	addBubble(
 		"note",
-		"RoForge ready. Your model API key is used ONLY for direct calls to the model provider — it is never sent to the RoForge backend."
+		"ShipDock ready. Your model API key is used ONLY for direct calls to the model provider — it is never sent to the ShipDock backend."
 	)
 	return api
 end

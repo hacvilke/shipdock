@@ -1,7 +1,7 @@
 {
   "name": "place-helper",
   "version": "1.0.0",
-  "description": "Sample plugin: read a project data file, render a template, and call the roforge CLI. No code — declarative actions only.",
+  "description": "Sample plugin: read a project data file, render a template, and call the shipdock CLI. No code — declarative actions only.",
   "tools": [
     {
       "name": "read_project_note",
@@ -36,8 +36,8 @@
       }
     },
     {
-      "name": "roforge_version",
-      "description": "Print the installed roforge CLI version (allowlisted binary, argv array, no shell).",
+      "name": "shipdock_version",
+      "description": "Print the installed shipdock CLI version (allowlisted binary, argv array, no shell).",
       "input_schema": {
         "type": "object",
         "properties": {},
@@ -45,7 +45,7 @@
       },
       "action": {
         "type": "command",
-        "command": "roforge",
+        "command": "shipdock",
         "args": ["--version"],
         "output_max_chars": 500
       }

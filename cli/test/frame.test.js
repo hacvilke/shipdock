@@ -183,10 +183,10 @@ test("frame: sameLine header flows into the first content line", () => {
   const term = new FakeTerm();
   term.write("you> hi\n");
   const live = makeLive(term);
-  term.write("RoForge> ");
+  term.write("ShipDock> ");
   live.begin({ sameLine: true });
   live.update([[t("Hello!")]], [t("⠋ thinking…")]);
-  assert.equal(term.line(1), "RoForge> Hello!");
+  assert.equal(term.line(1), "ShipDock> Hello!");
 });
 
 test("frame: eraseOnResize blanks the region", () => {

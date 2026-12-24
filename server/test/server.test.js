@@ -17,7 +17,7 @@ test("server end-to-end", { timeout: 20000 }, async (t) => {
   // health
   const health = await (await fetch(`${base}/health`)).json();
   assert.equal(health.ok, true);
-  assert.equal(health.service, "roforge");
+  assert.equal(health.service, "shipdock");
 
   // info
   const info = await (await fetch(`${base}/v1/info`)).json();

@@ -3,7 +3,7 @@
 -- This loop runs HERE (in Studio) on purpose: Roblox Studio can only make
 -- OUTGOING http requests, so the orchestrator belongs on the client. The model
 -- API call is made directly by the provider adapter (Providers/*.lua) — the
--- RoForge backend only executes server-side tools (Tools/RemoteTools.lua).
+-- ShipDock backend only executes server-side tools (Tools/RemoteTools.lua).
 
 local Agent = {}
 

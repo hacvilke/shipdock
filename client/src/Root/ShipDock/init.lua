@@ -1,8 +1,8 @@
--- RoForge — open-core AI agent for Roblox Studio.
+-- ShipDock — open-core AI agent for Roblox Studio.
 --
 -- Data flow (see docs/ARCHITECTURE.md):
 --   chat + tool schemas ──direct──► model provider   (your API key, your machine)
---   server-side tools   ──REST───► RoForge backend  (session token only)
+--   server-side tools   ──REST───► ShipDock backend  (session token only)
 --   local tools                  run here, in Studio
 --
 -- The model API key NEVER goes to the backend, a proxy, or any third party.
@@ -18,7 +18,7 @@ local Anthropic = require(script.Providers.Anthropic)
 local OpenAI = require(script.Providers.OpenAI)
 local UI = require(script.UI)
 
-local RoForge = {}
+local ShipDock = {}
 
 local state = nil
 local ui = nil
@@ -40,7 +40,7 @@ local function buildToolList(cfg)
 	end
 	local remoteDefs, err = RemoteTools.getToolDefs(cfg)
 	if err then
-		warn("[RoForge] remote tools unavailable: " .. err)
+		warn("[ShipDock] remote tools unavailable: " .. err)
 	else
 		for _, def in ipairs(remoteDefs) do
 			local duplicate = false
@@ -91,7 +91,7 @@ local function systemPrompt(tools)
 	end
 
 	local prompt = [[
-You are RoForge, an AI agent working directly inside Roblox Studio on the user's current place.
+You are ShipDock, an AI agent working directly inside Roblox Studio on the user's current place.
 
 How you work:
 - You have tools. USE THEM instead of guessing: inspect with forge_selected / forge_tree / forge_read before changing anything.
@@ -207,7 +207,7 @@ local function handleSend(text)
 	end)
 end
 
-function RoForge.start(plugin)
+function ShipDock.start(plugin)
 	state = {
 		Config = Config.load(plugin),
 		History = {},
@@ -224,31 +224,31 @@ function RoForge.start(plugin)
 		300, -- minWidth
 		360 -- minHeight
 	)
-	local dock = plugin:CreateDockWidgetPluginGui("RoForge", widgetInfo)
-	dock.Name = "RoForge"
-	dock.Title = "RoForge AI"
+	local dock = plugin:CreateDockWidgetPluginGui("ShipDock", widgetInfo)
+	dock.Name = "ShipDock"
+	dock.Title = "ShipDock AI"
 
 	-- Toolbar + toggle button. Best effort: newer Studio builds validate
 	-- CreateButton differently (a third icon argument); the dock is the primary UI.
 	local toggle = nil
 	local okTb, toolbar = pcall(function()
-		return plugin:CreateToolbar("RoForge")
+		return plugin:CreateToolbar("ShipDock")
 	end)
 	if okTb and toolbar then
 		local okB, btn = pcall(function()
 			-- modern builds: (buttonId, tooltip, iconname, text); icon "" = text-only button.
 			-- older 3-arg binding reads (text, tooltip, iconname); extra arg is ignored.
-			return toolbar:CreateButton("RoForge", "Open or close the RoForge chat", "", "RoForge")
+			return toolbar:CreateButton("ShipDock", "Open or close the ShipDock chat", "", "ShipDock")
 		end)
 		if not okB then
 			okB, btn = pcall(function()
-				return toolbar:CreateButton("RoForge", "Open or close the RoForge chat")
+				return toolbar:CreateButton("ShipDock", "Open or close the ShipDock chat")
 			end)
 		end
 		if okB and btn then
 			toggle = btn
 		else
-			warn("\[RoForge] could not create toolbar button (%s); if you close the dock, re-open it from Studio's Widgets menu." % tostring(btn))
+			warn("\[ShipDock] could not create toolbar button (%s); if you close the dock, re-open it from Studio's Widgets menu." % tostring(btn))
 		end
 	end
 	if toggle then
@@ -275,7 +275,7 @@ function RoForge.start(plugin)
 		end,
 	})
 
-	print("[RoForge] started. Use the 'RoForge' toolbar button to open the chat.")
+	print("[ShipDock] started. Use the 'ShipDock' toolbar button to open the chat.")
 end
 
-return RoForge
+return ShipDock

@@ -35,11 +35,9 @@ next release.
   you launch it from and execute `project_run` commands — that is the
   product (a local Claude-Code-style agent). Run it where you'd run a shell.
 - **Model provider**: prompts go to the provider you configure (BYOK);
-  provider-side behavior is not RoForge's surface.
+  provider-side behavior is not ShipDock's surface.
 - **Roblox Studio**: Studio's own MCP server (localhost:3004) is Roblox's
   component, with its own trust model.
-- **HQ experience / products**: Roblox-hosted; purchase and DevEx behavior
-  is Roblox's platform, documented in `docs/MONETIZATION.md`.
 
 ## General notes
 

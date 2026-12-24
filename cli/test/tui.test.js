@@ -115,7 +115,7 @@ test("tui: shell commands typed into chat get a hint, not sent to the model", ()
     { tools: [], send: async () => { sent++; } },
     { out: { write: (s) => writes.push(String(s)) } }
   );
-  ui._submit("roforge login --provider openrouter");
+  ui._submit("shipdock login --provider openrouter");
   assert.equal(sent, 0, "shell command must NOT be sent to the model");
   assert.match(writes.join(""), /shell command/);
   // a normal message still runs a turn

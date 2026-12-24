@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// ShipDock (formerly RoForge) — local AI development environment for Roblox.
+// ShipDock — local AI development environment for Roblox.
 // Zero dependencies, zero backend. Your key goes only to the model provider.
-// Both names work: `shipdock …` and `roforge …` run this same entry point.
+// Both names work: `shipdock …` and `shipdock …` run this same entry point.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -105,7 +105,7 @@ async function confirmLivePublish() {
 
 function findLuauAnalyze() {
   const candidates = [
-    process.env.ROFORGE_LUAU_ANALYZE,
+    (process.env.SHIPDOCK_LUAU_ANALYZE || process.env.ROFORGE_LUAU_ANALYZE),
     "luau-analyze",
     path.resolve(process.cwd(), "luau-analyze"),
   ].filter(Boolean);
@@ -130,7 +130,7 @@ async function main() {
     case "--version":
     case "-v": {
       const pkg = JSON.parse(fs.readFileSync(path.resolve(path.dirname(process.argv[1]), "../package.json"), "utf8"));
-      console.log(`shipdock ${pkg.version}` + dim("  (formerly roforge — both names work)"));
+      console.log(`shipdock ${pkg.version}`);
       return;
     }
 
@@ -344,7 +344,7 @@ async function main() {
         process.exit(1);
       }
       const mcp = await probeMcp(cfg.mcpUrl);
-      console.log(bold("RoForge — Studio connection") + "\n");
+      console.log(bold("ShipDock — Studio connection") + "\n");
       if (mcp.ok) {
         console.log(`${green("●")} studio MCP (built into Studio): ${mcp.toolCount} tools @ ${cfg.mcpUrl}`);
       } else {
@@ -353,7 +353,7 @@ async function main() {
       }
       console.log(`${yellow("○")} bridge plugin: waiting for Studio @ http://${bridge.host}:${bridge.port}`);
       console.log(dim(`  bridge token: ${cfg.bridge.token}`));
-      console.log(dim("  (paste the token into the RoForge Bridge plugin's settings in Studio)"));
+      console.log(dim("  (paste the token into the ShipDock Bridge plugin's settings in Studio)"));
       console.log(dim("\nthis process stays running as the bridge — Ctrl+C to stop"));
       const stop = () => {
         bridge.stop();
@@ -382,7 +382,7 @@ async function main() {
     case "chat": {
       const prompt = flags.m || flags.message;
       if (!prompt) {
-        console.error(red('usage: roforge chat -m "your prompt"  (or just run `roforge` for the TUI)'));
+        console.error(red('usage: shipdock chat -m "your prompt"  (or just run `shipdock` for the TUI)'));
         process.exit(1);
       }
       await oneShot(cfg, prompt);
@@ -392,12 +392,12 @@ async function main() {
     case "analyze": {
       const files = flags._pos || [];
       if (!files.length) {
-        console.error(red("usage: roforge analyze <file.lua ...>"));
+        console.error(red("usage: shipdock analyze <file.lua ...>"));
         process.exit(1);
       }
       const luau = findLuauAnalyze();
       if (!luau) {
-        console.error(red("luau-analyze not found. Install it (https://github.com/luau-lang/luau/releases) or set ROFORGE_LUAU_ANALYZE."));
+        console.error(red("luau-analyze not found. Install it (https://github.com/luau-lang/luau/releases) or set SHIPDOCK_LUAU_ANALYZE."));
         process.exit(1);
       }
       for (const f of files) {
@@ -511,7 +511,7 @@ async function main() {
         if (looksPasted) {
           console.error(red(`it looks like a shell comment or extra text got pasted in: "${which}"`));
           console.error("run just this (nothing after it):");
-          console.log(bold("  roforge install-plugin"));
+          console.log(bold("  shipdock install-plugin"));
           process.exit(1);
         }
         console.error(red(`unknown plugin: ${which} (expected: ${Object.keys(PLUGINS).join(" | ")})`));
@@ -520,15 +520,15 @@ async function main() {
       const src = findPluginSource(which);
       if (!src) {
         console.error(red("no built plugin found in this install."));
-        console.error(dim("  from a git clone: rojo build -o studio-bridge/dist/RoForgeBridge.rbxm studio-bridge/default.project.json"));
+        console.error(dim("  from a git clone: rojo build -o studio-bridge/dist/ShipDockBridge.rbxm studio-bridge/default.project.json"));
         process.exit(1);
       }
       const { dest } = installPlugin(which, { destName: flags.name });
-      console.log(bold("RoForge plugin installed") + dim(" — " + PLUGINS[which].desc + "\n"));
+      console.log(bold("ShipDock plugin installed") + dim(" — " + PLUGINS[which].desc + "\n"));
       const { stalePluginFiles } = await import("../src/install.js");
       const stale = stalePluginFiles(undefined, path.basename(dest));
       if (stale.length) {
-        console.log(yellow("\nwarning: other RoForge plugin files are still in the plugins folder:"));
+        console.log(yellow("\nwarning: other ShipDock plugin files are still in the plugins folder:"));
         for (const f of stale) console.log("  - " + f);
         console.log(dim("  Studio loads every file in that folder — you'd run two plugin versions at once."));
         console.log(dim("  delete the old ones (keep only " + path.basename(dest) + " for " + which + "), then restart Studio."));
@@ -537,47 +537,15 @@ async function main() {
       console.log(bold("Next:"));
       console.log("  1. start (or restart) Roblox Studio and open a place");
       console.log("  2. Plugins tab → Manage Plugins — " + which + " is now listed");
-      console.log("  3. run `roforge studio` (or the TUI) and paste the printed token into the plugin dock");
+      console.log("  3. run `shipdock studio` (or the TUI) and paste the printed token into the plugin dock");
       return;
     }
 
-    case "pro": {
-      const { queryProStatus, renderProStatus, probeBridge, startOwnBridge } = await import("../src/pro.js");
-      const port = flags.port ? Number(flags.port) : cfg.bridge.port;
-      const host = cfg.bridge.host;
-      const token = cfg.bridge.token;
-      const base = `http://${host}:${port}`;
-      console.log(bold("RoForge Pro") + dim(" — license status\n"));
-      // Attach to an already-running bridge (e.g. `roforge studio`);
-      // otherwise start a throwaway one for the plugin to connect to.
-      const health = await probeBridge(base);
-      if (health) {
-        const res = await queryProStatus(null, { port, token, baseUrl: base });
-        console.log(renderProStatus(res, { bold, dim, red, green, magenta, yellow }) + "\n");
-        return;
-      }
-      const bridge = startOwnBridge({ port, host, token });
-      try {
-        await bridge.start();
-      } catch (e) {
-        console.error(red(`bridge could not start on port ${port}: ${e.message}`));
-        process.exit(1);
-      }
-      // The plugin pings every ~1s; give it a moment to show up if it's up.
-      const deadline = Date.now() + 6000;
-      while (!bridge.connected && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      const res = await queryProStatus(bridge, { port, token });
-      console.log(renderProStatus(res, { bold, dim, red, green, magenta, yellow }) + "\n");
-      bridge.stop();
-      return;
-    }
 
     case "demo": {
       const which = flags._pos && flags._pos[0];
       if (which !== "house") {
-        console.error(red("usage: roforge demo house"));
+        console.error(red("usage: shipdock demo house"));
         process.exit(1);
       }
       const housePath = path.resolve(path.dirname(process.argv[1]), "../src/demo/house.json");
@@ -590,22 +558,22 @@ async function main() {
         process.exit(1);
       }
       const { stalePluginFiles, pluginsDir } = await import("../src/install.js");
-      const stale = stalePluginFiles(undefined, "RoForgeBridge.rbxm");
+      const stale = stalePluginFiles(undefined, "ShipDockBridge.rbxm");
       if (stale.length) {
-        console.log(yellow("warning: multiple RoForge plugins installed — the demo may flap between versions:"));
+        console.log(yellow("warning: multiple ShipDock plugins installed — the demo may flap between versions:"));
         for (const f of stale) console.log("  - " + path.join(pluginsDir(), f));
-        console.log(dim("  delete the extras, restart Studio, and re-run `roforge demo house`."));
+        console.log(dim("  delete the extras, restart Studio, and re-run `shipdock demo house`."));
         console.log();
       }
-      console.log(bold("RoForge demo — building a house in your open place") + "\n");
-      console.log(dim(`waiting for the RoForge Bridge plugin @ http://${cfg.bridge.host}:${cfg.bridge.port} ...`));
+      console.log(bold("ShipDock demo — building a house in your open place") + "\n");
+      console.log(dim(`waiting for the ShipDock Bridge plugin @ http://${cfg.bridge.host}:${cfg.bridge.port} ...`));
       const deadline = Date.now() + 60_000;
       while (!bridge.connected && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 500));
       }
       if (!bridge.connected) {
         console.error(red("timed out waiting for the bridge plugin."));
-        console.error(dim("  is Studio open with a place loaded and the RoForge Bridge plugin active?"));
+        console.error(dim("  is Studio open with a place loaded and the ShipDock Bridge plugin active?"));
         console.error(dim(`  is the bridge token pasted into the plugin dock? (token: ${cfg.bridge.token})`));
         bridge.stop();
         process.exit(1);
@@ -623,13 +591,13 @@ async function main() {
         console.log(dim("workspace now contains:"));
         console.log(rTree.result + "\n");
       }
-      const rShot = await bridge.submit("forge_screenshot", { name: "roforge_demo_house" }, { timeoutMs: 30_000 });
+      const rShot = await bridge.submit("forge_screenshot", { name: "shipdock_demo_house" }, { timeoutMs: 30_000 });
       if (rShot.ok) {
         console.log(green(rShot.result));
       } else {
         console.log(dim(`(screenshot skipped: ${rShot.error})`));
       }
-      console.log("\n" + dim("done — rotate the camera and look for 'RoForgeHouse' in workspace."));
+      console.log("\n" + dim("done — rotate the camera and look for 'ShipDockHouse' in workspace."));
       bridge.stop();
       return;
     }
@@ -637,7 +605,7 @@ async function main() {
     case "scaffold": {
       const which = flags._pos && flags._pos[0];
       if (which !== "obby") {
-        console.error(red("usage: roforge scaffold obby"));
+        console.error(red("usage: shipdock scaffold obby"));
         process.exit(1);
       }
       const base = path.resolve(path.dirname(process.argv[1]), "../src/scaffold/obby");
@@ -657,19 +625,19 @@ async function main() {
         process.exit(1);
       }
       const { stalePluginFiles } = await import("../src/install.js");
-      const stale = stalePluginFiles(undefined, "RoForgeBridge.rbxm");
+      const stale = stalePluginFiles(undefined, "ShipDockBridge.rbxm");
       if (stale.length) {
-        console.log(yellow("warning: multiple RoForge plugins installed — results may flap between versions. Delete the extras and restart Studio."));
+        console.log(yellow("warning: multiple ShipDock plugins installed — results may flap between versions. Delete the extras and restart Studio."));
       }
-      console.log(bold("RoForge scaffold — building a playable obby in your open place") + "\n");
-      console.log(dim(`waiting for the RoForge Bridge plugin @ http://${cfg.bridge.host}:${cfg.bridge.port} ...`));
+      console.log(bold("ShipDock scaffold — building a playable obby in your open place") + "\n");
+      console.log(dim(`waiting for the ShipDock Bridge plugin @ http://${cfg.bridge.host}:${cfg.bridge.port} ...`));
       const deadline = Date.now() + 60_000;
       while (!bridge.connected && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 500));
       }
       if (!bridge.connected) {
         console.error(red("timed out waiting for the bridge plugin."));
-        console.error(dim("  is Studio open with a place loaded and the RoForge Bridge plugin active?"));
+        console.error(dim("  is Studio open with a place loaded and the ShipDock Bridge plugin active?"));
         console.error(dim(`  is the bridge token pasted into the plugin dock? (token: ${cfg.bridge.token})`));
         bridge.stop();
         process.exit(1);
@@ -1243,10 +1211,10 @@ async function oneShot(cfg, prompt) {
 
 function printHelp() {
   console.log(`
-${bold("ShipDock")} — local AI development environment for Roblox games (formerly RoForge; both names work). BYOK, zero backend.
+${bold("ShipDock")} — local AI development environment for Roblox games. BYOK, zero backend.
 
 ${bold("Usage")}
-  shipdock (= roforge)        interactive TUI (starts the local bridge)
+  shipdock (= shipdock)        interactive TUI (starts the local bridge)
   shipdock chat -m "prompt"   one-shot mode (streams to stdout)
   shipdock studio             keep the Studio bridge running + show connection status
   shipdock tools              list all tools
@@ -1256,7 +1224,6 @@ ${bold("Usage")}
   shipdock providers [--models [provider]]  providers, keys, capabilities and routing; --models discovers live model ids
   shipdock install-plugin [bridge|client]   install a plugin into Studio (default: bridge)
                                           --name <file> installs under a different filename
-  shipdock pro                show RoForge Pro license status (needs Studio bridge)
   shipdock demo house         build the demo house in your open place (needs the bridge plugin)
   shipdock scaffold obby      push a playable obby (checkpoints, coins, saves, shop, HUD) into your place
   shipdock analyze <file...>  run the official Luau analyzer on files
@@ -1288,23 +1255,23 @@ ${bold("ShipDock place engine (works without Studio)")}
 
 ${bold("How it connects to Studio")}
   1. Built-in MCP (recommended): Studio → File → Studio Settings → Beta Features →
-     ${bold("MCP Server")} — roforge talks to it at http://localhost:3004/mcp automatically.
-  2. RoForge Bridge plugin (not in the Roblox Toolbox — install from here):
-     ${bold("roforge install-plugin")}  →  Studio: File → Plugins (it's now listed)
-     then paste the bridge token (shown by ${bold("roforge studio")}) into the plugin dock.
+     ${bold("MCP Server")} — shipdock talks to it at http://localhost:3004/mcp automatically.
+  2. ShipDock Bridge plugin (not in the Roblox Toolbox — install from here):
+     ${bold("shipdock install-plugin")}  →  Studio: File → Plugins (it's now listed)
+     then paste the bridge token (shown by ${bold("shipdock studio")}) into the plugin dock.
 
 ${bold("Model providers (BYOK, zero backend)")}
   auto (default): first configured key wins, free tiers first:
   gemini → groq → openrouter → anthropic → openai
   free tiers: Gemini 2.5 Flash (~1,500 req/day), Groq Llama 3.3 70B (~1,000 req/day),
   OpenRouter ":free" models (e.g. nvidia/nemotron-3-super-120b-a12b:free)
-  pin: --provider <p> or --model <provider>:<model> · ROFORGE_FREE_FIRST=0
+  pin: --provider <p> or --model <provider>:<model> · SHIPDOCK_FREE_FIRST=0
 
 ${bold("Config & keys")}
   ~/.shipdock/config.json (legacy ~/.roforge honored if present) · env: GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY,
-  ANTHROPIC_API_KEY, OPENAI_API_KEY, ROFORGE_MODEL, ROFORGE_PROVIDER,
-  ROFORGE_MCP_URL, ROFORGE_BRIDGE_PORT, ROFORGE_STUDIO_MODE (auto|mcp|bridge)
-  --no-color · ROFORGE_NO_COLOR / NO_COLOR=1   disable ANSI colors
+  ANTHROPIC_API_KEY, OPENAI_API_KEY, SHIPDOCK_MODEL, SHIPDOCK_PROVIDER,
+  SHIPDOCK_MCP_URL, SHIPDOCK_BRIDGE_PORT, SHIPDOCK_STUDIO_MODE (auto|mcp|bridge)
+  --no-color · SHIPDOCK_NO_COLOR / NO_COLOR=1   disable ANSI colors
 `);
 }
 

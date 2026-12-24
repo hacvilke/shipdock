@@ -1,4 +1,4 @@
--- RoForge Obby scaffold — shop: a gamepass ("Obby Pass": 2x coins) bought
+-- ShipDock Obby scaffold — shop: a gamepass ("Obby Pass": 2x coins) bought
 -- at a kiosk part via ProximityPrompt.
 --
 -- SETUP: create the gamepass in Roblox Creator (Economy > Passes), then

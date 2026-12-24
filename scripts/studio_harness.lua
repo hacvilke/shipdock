@@ -954,7 +954,7 @@ function M.install()
 end
 
 -- Build a node graph mirroring the plugin's Instance tree, from a nested spec:
---   M.buildGraph({ Name = "RoForgeBridge", path = "../src/Root/init.server",
+--   M.buildGraph({ Name = "ShipDockBridge", path = "../src/Root/init.server",
 --                  children = {
 --                    { Name = "Bridge", path = "../src/Root/Bridge/init",
 --                      children = { { Name = "Pro", path = "../src/Root/Bridge/Pro" } } } } })

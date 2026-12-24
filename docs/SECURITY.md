@@ -1,18 +1,18 @@
-# RoForge Security Model
+# ShipDock Security Model
 
 ## Threat model & what we protect
 
 | Asset | Location | Protection |
 |---|---|---|
 | Model API key | Studio, in the user's own Plugin settings on their machine | Sent **only** to the model provider. Never to the backend, proxies, URLs, logs, or error strings. |
-| Chat content | Studio memory (history array) | Never sent to the RoForge backend. Only tool args/results cross the wire. |
+| Chat content | Studio memory (history array) | Never sent to the ShipDock backend. Only tool args/results cross the wire. |
 | Backend user accounts | `server/data/users.json` | scrypt-hashed passwords (16-byte salt, 64-byte hash), `timingSafeEqual` comparison. |
 | Session tokens | client ↔ backend | HMAC-SHA256 signed (`rf1.payload.sig`), 7-day expiry, constant-time verification. |
 
 ## Why no proxy (no rpxy)
 
 A third-party HTTP proxy sees **everything** in transit — including the
-`Authorization`/`x-api-key` header. The RoForge design removes the middleman:
+`Authorization`/`x-api-key` header. The ShipDock design removes the middleman:
 
 - Model calls go Studio → provider directly (Roblox HTTP can reach
   `api.anthropic.com` / `api.openai.com` fine; enable *Allow HTTP Requests* in
@@ -21,7 +21,7 @@ A third-party HTTP proxy sees **everything** in transit — including the
 
 If you ever need proxying (e.g., in-game contexts that Roblox blocks from
 reaching Roblox APIs), run your own endpoint and treat it as part of the
-RoForge backend — never a third party.
+ShipDock backend — never a third party.
 
 ## Key custody details (client)
 

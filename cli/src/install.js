@@ -3,7 +3,7 @@
 //
 // Sources are resolved in this order:
 //   1. the npm package's bundled copy (cli/dist/<name>.rbxm) — works when
-//      installed via `npm i -g roforge-cli`
+//      installed via `npm i -g shipdock-cli`
 //   2. the repo layout (<repoRoot>/studio-bridge/dist or <repoRoot>/client/dist)
 //      — works when running from a git clone
 import fs from "node:fs";
@@ -15,13 +15,13 @@ const here = path.dirname(fileURLToPath(import.meta.url)); // cli/src
 
 export const PLUGINS = {
   bridge: {
-    dest: "RoForgeBridge.rbxm",
-    desc: "RoForge Bridge (loopback bridge driven by the roforge CLI — tools, vision, Pro status)",
+    dest: "ShipDockBridge.rbxm",
+    desc: "ShipDock Bridge (loopback bridge driven by the shipdock CLI — tools, vision)",
     repoRel: path.join("..", "..", "studio-bridge", "dist"),
   },
   client: {
-    dest: "RoForge.rbxm",
-    desc: "RoForge (in-Studio chat dock; standalone mode)",
+    dest: "ShipDock.rbxm",
+    desc: "ShipDock (in-Studio chat dock; standalone mode)",
     repoRel: path.join("..", "..", "client", "dist"),
   },
 };
@@ -52,9 +52,9 @@ export function findPluginSource(name, { packageDir = path.join(here, "..") } = 
   return null;
 }
 
-// Other RoForge*.rbxm files already in the plugins folder (excluding the
+// Other ShipDock*.rbxm files already in the plugins folder (excluding the
 // file we just installed). Studio loads EVERY plugin file in the folder, so
-// a stale RoForge2.rbxm next to RoForgeBridge.rbxm means two plugin
+// a stale ShipDock2.rbxm next to ShipDockBridge.rbxm means two plugin
 // instances running at once — duplicate docks and tools flapping between
 // versions. Returns the offending filenames.
 export function stalePluginFiles(destDir, installedName, env = process.env) {
@@ -62,7 +62,7 @@ export function stalePluginFiles(destDir, installedName, env = process.env) {
   try {
     return fs
       .readdirSync(dir)
-      .filter((f) => /^RoForge.*\.(rbxm|rbxmx)$/i.test(f) && f !== installedName)
+      .filter((f) => /^(RoForge|ShipDock).*\.(rbxm|rbxmx)$/i.test(f) && f !== installedName)
       .sort();
   } catch {
     return [];
@@ -80,7 +80,7 @@ export function installPlugin(name, { destDir, destName } = {}) {
   if (!src) {
     throw new Error(
       `no built plugin found (${meta.dest}). From a git clone run: ` +
-        `rojo build -o studio-bridge/dist/RoForgeBridge.rbxm studio-bridge/default.project.json`
+        `rojo build -o studio-bridge/dist/ShipDockBridge.rbxm studio-bridge/default.project.json`
     );
   }
   const dir = destDir || pluginsDir();

@@ -1,4 +1,4 @@
--- RoForge Bridge — Studio file-plugin entry point.
+-- ShipDock Bridge — Studio file-plugin entry point.
 --
 -- Studio runs this script when the .rbxm is loaded as a file plugin, with
 -- the `plugin` global bound to this plugin's Plugin instance. If this model
@@ -16,5 +16,5 @@ local ok, err = xpcall(Bridge.start, function(e)
 	return tostring(e) .. "\n" .. debug.traceback("", 2)
 end, plugin)
 if not ok then
-	warn("[RoForge Bridge] failed to start: " .. tostring(err))
+	warn("[ShipDock Bridge] failed to start: " .. tostring(err))
 end

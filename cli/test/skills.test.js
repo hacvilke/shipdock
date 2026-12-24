@@ -47,7 +47,7 @@ test("getSkill rejects unknown names", () => {
 
 test("skill tool: loads a skill, errors on unknown", async () => {
   const tool = skillTools()[0];
-  assert.equal(tool.name, "roforge_skill");
+  assert.equal(tool.name, "shipdock_skill");
   assert.ok(tool.inputSchema.required.includes("name"));
 
   const out = await tool.execute({ name: "obby-course" }, {});

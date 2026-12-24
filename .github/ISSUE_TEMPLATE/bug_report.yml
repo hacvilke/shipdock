@@ -1,18 +1,18 @@
 name: Bug report
-description: Something in RoForge is broken
+description: Something in ShipDock is broken
 title: "[bug] "
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! RoForge is local-first, so please include how you're running it.
+        Thanks for reporting! ShipDock is local-first, so please include how you're running it.
   - type: checkboxes
     id: check
     attributes:
       label: Before submitting
       options:
-        - label: I ran `roforge version` and can share the output
+        - label: I ran `shipdock version` and can share the output
           required: true
         - label: I checked the repo README and docs/ for the behavior
   - type: dropdown
@@ -20,10 +20,8 @@ body:
     attributes:
       label: Where does it happen?
       options:
-        - CLI / TUI (roforge)
+        - CLI / TUI (shipdock)
         - studio-bridge plugin (Studio)
-        - roforge pro / Pro entitlement
-        - HQ experience
         - Other
     validations:
       required: true
@@ -39,7 +37,7 @@ body:
     attributes:
       label: Repro steps
       placeholder: |
-        1. Run `roforge ...`
+        1. Run `shipdock ...`
         2. In Studio ...
         3. ...
   - type: textarea
@@ -51,8 +49,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: roforge version
-      placeholder: "0.3.x (from `roforge version`)"
+      label: shipdock version
+      placeholder: "0.3.x (from `shipdock version`)"
     validations:
       required: true
   - type: input
