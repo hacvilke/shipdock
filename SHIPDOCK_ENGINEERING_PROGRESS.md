@@ -100,4 +100,7 @@ Verification (actual results):
   segment-reset flush, prompt rule.
 - Full CLI suite: **448 pass / 0 fail / 1 skipped (449)**. Server:
   **26/26**. E2E demo: OK.
-- Release 0.31.1 prepared from this tree (see CHANGELOG).
+- Release 0.31.1 prepared from this tree (see CHANGELOG); pushed to
+  origin `main` and published to npm (`shipdock-cli@0.31.1`,
+  dist-tag `latest` verified) on 2026-12-21, credentials via temp
+  helpers deleted after use.
