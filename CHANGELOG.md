@@ -3,6 +3,20 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.28.3 — 2026-12-21 — Bridge URL uses localhost; clearer port-busy guidance
+
+The Studio bridge plugin could not connect out of the box: Roblox
+HttpService rejects literal private IPs ("Request to
+private/reserved IP addresses is not allowed"), so the plugin's
+default URL and every CLI-printed bridge URL now use the
+`localhost` hostname (the server still binds 127.0.0.1; only the
+display/plugin default changed). Plugin binaries rebuilt. Running
+`shipdock studio` and a `shipdock` chat at the same time also
+failed confusingly ("bridge disabled") because both want port
+8790: the chat now explains that a separate bridge process is
+probably running and to close it with Ctrl+C, and `shipdock
+studio` warns against launching a chat beside it.
+
 ## 0.28.2 — 2026-12-21 — First-turn payload fits free-tier TPM caps
 
 On low-limit free tiers (e.g. Groq's 8,000 tokens/minute) a first

@@ -20,7 +20,7 @@ local DEFAULTS = {
 	Provider = "anthropic", -- "anthropic" | "openai"
 	ApiKey = "",
 	Model = "", -- empty = provider default (see Providers/*)
-	BackendUrl = "http://127.0.0.1:8787",
+	BackendUrl = "http://localhost:8787", -- localhost: HttpService rejects literal private IPs
 	SessionToken = "",
 	MaxIterations = 10,
 }

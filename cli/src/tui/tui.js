@@ -10,7 +10,7 @@
 import { createRequire } from "node:module";
 import { bold, dim, red, green, yellow, cyan, magenta, gray, wrap, SPINNER_FRAMES, CLEAR_LINE, COLUMNS } from "./ansi.js";
 import { stripTerminalEscapes } from "../util.js";
-import { parseModelRef, PROVIDERS } from "../config.js";
+import { parseModelRef, PROVIDERS, bridgeDisplayHost } from "../config.js";
 import { MarkdownStream, segsToAnsi } from "./markdown.js";
 import { LiveRegion, ATTR } from "./frame.js";
 
@@ -361,10 +361,10 @@ export class TUI {
     if (this.session.bridgeServer) {
       const b = this.session.bridgeServer;
       if (b.connected) {
-        lines.push(`${green("●")} bridge plugin: connected (http://${b.host}:${b.port})`);
+        lines.push(`${green("●")} bridge plugin: connected (http://${bridgeDisplayHost(b.host)}:${b.port})`);
       } else {
         lines.push(
-          `${yellow("○")} bridge plugin: waiting for Studio (http://${b.host}:${b.port})` +
+          `${yellow("○")} bridge plugin: waiting for Studio (http://${bridgeDisplayHost(b.host)}:${b.port})` +
             dim(` — run \`shipdock install-plugin\` if not installed; token to paste in the plugin dock: ${b.token}`)
         );
       }

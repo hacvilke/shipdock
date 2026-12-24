@@ -2,7 +2,7 @@
 --
 -- All intelligence lives in the local `shipdock` CLI on this machine. This
 -- plugin only:
---   1. heartbeats/polls the local bridge (http://127.0.0.1:8790) for jobs
+--   1. heartbeats/polls the local bridge (http://localhost:8790) for jobs
 --   2. executes local tools (LocalTools.lua) inside Studio
 --   3. posts the results back
 --
@@ -22,7 +22,7 @@ end
 local Bridge = {}
 
 local Settings = {
-	Url = "http://127.0.0.1:8790",
+	Url = "http://localhost:8790", -- localhost, not 127.0.0.1: HttpService rejects literal private IPs
 	Token = "",
 }
 

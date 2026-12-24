@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
-import { resolveConfig, apiKeyFor, modelFor, CONFIG_FILE, loadFileConfig, saveFileConfig, PROVIDERS, providerHasKey, effectiveProvider } from "../src/config.js";
+import { resolveConfig, apiKeyFor, modelFor, CONFIG_FILE, loadFileConfig, saveFileConfig, PROVIDERS, providerHasKey, effectiveProvider, bridgeDisplayUrl } from "../src/config.js";
 import { promptHidden } from "../src/hiddenPrompt.js";
 import {
   CREDENTIAL_NAMESPACES, VAULT_PASSPHRASE_ENV, credentialsPath, vaultStatus, vaultPassphraseFromEnv,
@@ -340,7 +340,7 @@ async function main() {
       try {
         await bridge.start();
       } catch (e) {
-        console.error(red(`bridge could not start on port ${cfg.bridge.port}: ${e.message}`));
+        console.error(red(`bridge could not start on port ${cfg.bridge.port}: ${e.message} — if the port is busy, another ShipDock bridge is already running (e.g. a shipdock chat in another terminal); close it first.`));
         process.exit(1);
       }
       const mcp = await probeMcp(cfg.mcpUrl);
@@ -351,10 +351,11 @@ async function main() {
         console.log(`${red("○")} studio MCP: not reachable @ ${cfg.mcpUrl}`);
         console.log(dim("  enable: Roblox Studio → File → Studio Settings → Beta Features → 'MCP Server'"));
       }
-      console.log(`${yellow("○")} bridge plugin: waiting for Studio @ http://${bridge.host}:${bridge.port}`);
+      console.log(`${yellow("○")} bridge plugin: waiting for Studio @ ${bridgeDisplayUrl(cfg)}`);
       console.log(dim(`  bridge token: ${cfg.bridge.token}`));
       console.log(dim("  (paste the token into the ShipDock Bridge plugin's settings in Studio)"));
       console.log(dim("\nthis process stays running as the bridge — Ctrl+C to stop"));
+      console.log(dim("  (while this is up, don't start a separate shipdock chat — its bridge can't bind the same port and forge_* tools stay disabled there)"));
       const stop = () => {
         bridge.stop();
         process.exit(0);
@@ -566,7 +567,7 @@ async function main() {
         console.log();
       }
       console.log(bold("ShipDock demo — building a house in your open place") + "\n");
-      console.log(dim(`waiting for the ShipDock Bridge plugin @ http://${cfg.bridge.host}:${cfg.bridge.port} ...`));
+      console.log(dim(`waiting for the ShipDock Bridge plugin @ ${bridgeDisplayUrl(cfg)} ...`));
       const deadline = Date.now() + 60_000;
       while (!bridge.connected && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 500));
@@ -630,7 +631,7 @@ async function main() {
         console.log(yellow("warning: multiple ShipDock plugins installed — results may flap between versions. Delete the extras and restart Studio."));
       }
       console.log(bold("ShipDock scaffold — building a playable obby in your open place") + "\n");
-      console.log(dim(`waiting for the ShipDock Bridge plugin @ http://${cfg.bridge.host}:${cfg.bridge.port} ...`));
+      console.log(dim(`waiting for the ShipDock Bridge plugin @ ${bridgeDisplayUrl(cfg)} ...`));
       const deadline = Date.now() + 60_000;
       while (!bridge.connected && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 500));
@@ -1129,7 +1130,7 @@ async function runTUI(cfg) {
   try {
     await bridge.start();
   } catch (e) {
-    console.error(yellow(`bridge disabled (port ${cfg.bridge.port} busy): ${e.message}`));
+    console.error(yellow(`bridge disabled — port ${cfg.bridge.port} is already in use (${e.message}). Another ShipDock bridge is probably running (e.g. a separate \`shipdock studio\` in another terminal): close it with Ctrl+C there, then restart shipdock. This chat needs to own the bridge port for forge_* tools to work.`));
   }
   const session = new Session({
     cfg,

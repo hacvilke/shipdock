@@ -257,6 +257,18 @@ export function collectEnvStyleKeys(node, out) {
 }
 
 // Resolved, runtime config (env overrides applied, defaults filled).
+/** Host to SHOW in bridge URLs (printed in the terminal, typed into the
+ * Studio plugin). Roblox HttpService refuses literal private IPs with
+ * "Request to private/reserved IP addresses is not allowed" but accepts
+ * the localhost hostname — while the server keeps binding 127.0.0.1. */
+export function bridgeDisplayHost(host) {
+  return host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "0.0.0.0" ? "localhost" : host;
+}
+
+export function bridgeDisplayUrl(cfg) {
+  return `http://${bridgeDisplayHost(cfg.bridge.host)}:${cfg.bridge.port}`;
+}
+
 export function resolveConfig() {
   const file = loadFileConfig();
   const cfg = deepMerge(DEFAULTS, file);

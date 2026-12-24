@@ -296,7 +296,7 @@ function UI.init(dock, hooks)
 	addRow("Model provider  (anthropic | openai)", cfg0.Provider)
 	addRow("Model  (blank = provider default)", cfg0.Model, "claude-sonnet-4-5 / gpt-4.1 / …")
 	addRow("Model API key  (stays on this machine)", cfg0.ApiKey, "sk-ant-… / sk-…")
-	addRow("ShipDock backend URL", cfg0.BackendUrl, "http://127.0.0.1:8787")
+	addRow("ShipDock backend URL", cfg0.BackendUrl, "http://localhost:8787")
 	addRow("Backend session token  (POST /v1/auth/login)", cfg0.SessionToken, "rf1.…")
 	addRow("Max tool iterations  (1-25)", tostring(cfg0.MaxIterations))
 

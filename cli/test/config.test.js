@@ -89,3 +89,16 @@ test("session: explicit provider without a key → named error surfaced via onWa
     assert.match(warnings.join("\n"), /No Anthropic API key/, "names the missing provider's key");
   });
 });
+
+// Bridge display URL: Roblox HttpService rejects literal private IPs
+// (127.0.0.1) in Studio plugins but accepts the localhost hostname, so
+// every user-facing bridge URL must display "localhost" even though the
+// server keeps binding 127.0.0.1.
+test("config: bridge display host maps loopback IPs to localhost", async () => {
+  const { bridgeDisplayHost, bridgeDisplayUrl } = await import("../src/config.js");
+  assert.equal(bridgeDisplayHost("127.0.0.1"), "localhost");
+  assert.equal(bridgeDisplayHost("::1"), "localhost");
+  assert.equal(bridgeDisplayHost("0.0.0.0"), "localhost");
+  assert.equal(bridgeDisplayHost("192.168.1.5"), "192.168.1.5");
+  assert.equal(bridgeDisplayUrl({ bridge: { host: "127.0.0.1", port: 8790 } }), "http://localhost:8790");
+});
