@@ -1,6 +1,6 @@
 // The agent loop: chat ↔ model provider ↔ tools, until a final answer.
 // Runs locally — streaming, with an iteration safety cap.
-import { ProviderError } from "./providers/errors.js";
+import { ProviderError, redactSecrets, secretsFromConfig } from "./providers/errors.js";
 import { executeToolCalls, toolPolicyFor } from "./toolrun.js";
 import { compressHistory, truncateToolResult } from "./context.js";
 
@@ -105,7 +105,8 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
         io.onAborted && io.onAborted();
         return { ok: false, aborted: true, text: finalText, usage: totalUsage, iterations: iter - 1 };
       }
-      io.onError && io.onError(e instanceof ProviderError ? e.message : String(e.message || e));
+      // B-11: provider errors can echo the caller's key — scrub before display.
+      io.onError && io.onError(redactSecrets(e instanceof ProviderError ? e.message : String(e.message || e), secretsFromConfig(cfg)));
       return { ok: false, error: true, text: finalText, usage: totalUsage, iterations: iter - 1 };
     }
 
@@ -113,15 +114,27 @@ export async function runAgent(cfg, provider, history, system, tools, io) {
       if (item.role === "tool" && item.image) sentImages.add(item.image);
     }
 
-    if (result.usage) {
-      totalUsage.input_tokens += result.usage.input_tokens || 0;
-      totalUsage.output_tokens += result.usage.output_tokens || 0;
-      totalUsage.cached_tokens += cachedTokensFromUsage(result.usage);
+    // B-07: shape-validate the provider result. Adapters contractually
+    // return {text, toolCalls, usage}, but a custom/compatible endpoint
+    // (or an adapter bug) returning null / strings / junk entries used
+    // to crash the loop with uncaught TypeErrors. Degrade to a clean
+    // error result the session layer already handles.
+    if (!result || typeof result !== "object") {
+      io.onError && io.onError("malformed provider result: expected an object with text/toolCalls/usage");
+      return { ok: false, error: true, text: finalText, usage: totalUsage, iterations: iter - 1 };
+    }
+    const usage = result.usage && typeof result.usage === "object" ? result.usage : null;
+    if (usage) {
+      totalUsage.input_tokens += usage.input_tokens || 0;
+      totalUsage.output_tokens += usage.output_tokens || 0;
+      totalUsage.cached_tokens += cachedTokensFromUsage(usage);
       io.onUsage && io.onUsage(totalUsage);
     }
 
-    const text = result.text || "";
-    const calls = result.toolCalls || [];
+    const text = typeof result.text === "string" ? result.text : result.text == null ? "" : String(result.text);
+    const calls = Array.isArray(result.toolCalls)
+      ? result.toolCalls.filter((c) => c && typeof c === "object" && typeof c.name === "string")
+      : [];
 
     if (text) {
       finalText = text;

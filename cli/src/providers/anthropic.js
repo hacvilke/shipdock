@@ -74,6 +74,7 @@ export async function chatStream(cfg, params, events = {}) {
       model: params.model,
       status: res.status,
       bodyText: text,
+      secrets: [key],
       retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
     });
   }
@@ -163,7 +164,7 @@ export async function listModels(cfg, { fetchImpl = fetch } = {}) {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw classifyHttpError({ label: "Anthropic", providerId: "anthropic", model: null, status: res.status, bodyText: text });
+    throw classifyHttpError({ label: "Anthropic", providerId: "anthropic", model: null, status: res.status, bodyText: text, secrets: [key] });
   }
   const data = await res.json().catch(() => null);
   const entries = data && Array.isArray(data.data) ? data.data : [];

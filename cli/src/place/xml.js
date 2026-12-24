@@ -42,6 +42,11 @@ function escapeXmlAttr(s) {
 // Minimal XML tokenizer/tree builder sufficient for Roblox-emitted files:
 // elements, attributes (single/double quoted), text, CDATA, comments, PIs,
 // doctype. Each element records the raw slice between its open/close tags.
+// A-05/B-06: legitimate Roblox hierarchies nest tens of levels, not
+// thousands. Beyond this depth the file is corrupt or hostile — refuse
+// with a typed error instead of overflowing the JS stack mid-parse.
+export const MAX_PLACE_DEPTH = 2000;
+
 export function parseXml(text) {
   const root = { tag: "#root", attrs: [], children: [], innerRaw: "" };
   const stack = [root];
@@ -135,8 +140,20 @@ export function parseXml(text) {
       innerStart: gt === -1 ? n : gt + 1,
     };
     top().children.push(el);
-    if (!selfClose) stack.push(el);
+    if (!selfClose) {
+      if (stack.length > MAX_PLACE_DEPTH) {
+        throw new Error(`place XML nesting exceeds ${MAX_PLACE_DEPTH} levels — file is likely corrupt or hostile`);
+      }
+      stack.push(el);
+    }
     i = gt === -1 ? n : gt + 1;
+  }
+  // B-06: elements still open at EOF mean the document is truncated.
+  // Previously this parsed as a partial place — re-saving it would
+  // silently persist the loss. Refuse with a typed error instead.
+  if (stack.length > 1) {
+    const open = stack.slice(1).map((e) => `<${e.tag}>`).join(" ");
+    throw new Error(`truncated XML: unclosed element(s) at end of file: ${open.slice(0, 160)}`);
   }
   return root;
 }
@@ -228,7 +245,7 @@ function perChildValue(el) {
 
 // ------------------------------------------------------------ place model ---
 
-function itemToNode(el) {
+function itemShallowNode(el) {
   const className = attrOf(el, "class") || "Folder";
   const referentRaw = attrOf(el, "referent");
   const node = makeNode(className, {
@@ -246,13 +263,28 @@ function itemToNode(el) {
         }
         setProp(node, name, { name, tag: p.tag, value, raw: p.innerRaw, dirty: false });
       }
-    } else if (child.tag === "Item") {
-      node.children.push(itemToNode(child));
     }
     // Any other child element of Item is preserved only via raw fallback
     // at the document level (rare); hierarchy comes from <Item> nesting.
   }
   return node;
+}
+
+// A-05: iterative conversion (explicit stack) — recursion here overflowed
+// on deeply nested files long before the depth cap could report cleanly.
+function itemToNode(el) {
+  const rootNode = itemShallowNode(el);
+  const stack = [[el, rootNode]];
+  while (stack.length) {
+    const [parentEl, parentNode] = stack.pop();
+    for (const child of elementChildren(parentEl)) {
+      if (child.tag !== "Item") continue;
+      const cn = itemShallowNode(child);
+      parentNode.children.push(cn);
+      stack.push([child, cn]);
+    }
+  }
+  return rootNode;
 }
 
 // Parse .rbxlx/.rbxmx text into a place model:
@@ -309,6 +341,9 @@ function serializePropValue(tag, value) {
 }
 
 function serializeNode(node, depth, lines) {
+  if (depth > MAX_PLACE_DEPTH) {
+    throw new Error(`place nesting exceeds ${MAX_PLACE_DEPTH} levels — refusing to serialize (likely corrupt or hostile model)`);
+  }
   const pad = "  ".repeat(depth);
   const ref = node.referent === null || node.referent === undefined ? "" : ` referent="${node.referent}"`;
   lines.push(`${pad}<Item class="${escapeXmlAttr(node.className)}"${ref}>`);
@@ -348,11 +383,14 @@ export function serializePlaceXml(model) {
 
 // Reassign referents 0..N-1 in document order (after structural edits).
 export function renumberReferents(model) {
+  // A-05: iterative pre-order (same assignment sequence as the previous
+  // recursion) so deep trees cannot overflow the stack.
   let next = 0;
-  const visit = (n) => {
+  const stack = [...(model.roots || [])].reverse();
+  while (stack.length) {
+    const n = stack.pop();
     n.referent = next++;
-    n.children.forEach(visit);
-  };
-  model.roots.forEach(visit);
+    for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]);
+  }
   return next;
 }

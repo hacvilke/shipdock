@@ -19,6 +19,7 @@ import { BridgeServer } from "../src/bridge/server.js";
 import { probeMcp } from "../src/mcp.js";
 import { TUI } from "../src/tui/tui.js";
 import { bold, dim, red, green, cyan, yellow, gray, magenta } from "../src/tui/ansi.js";
+import { stripTerminalEscapes } from "../src/util.js";
 
 const argv = process.argv.slice(2);
 const command = argv[0] || "tui";
@@ -1201,7 +1202,9 @@ async function oneShot(cfg, prompt) {
     bridgeServer: bridge.server ? bridge : null,
     luauAnalyzePath: findLuauAnalyze(),
     ui: {
-      onText: (d) => process.stdout.write(d),
+      // A-12: model/tool text is untrusted — strip terminal escapes at
+      // every write to stdout/stderr (same sinks as the TUI).
+      onText: (d) => process.stdout.write(stripTerminalEscapes(d)),
       onToolStart: (tool, args) => {
         let a;
         try {
@@ -1209,15 +1212,16 @@ async function oneShot(cfg, prompt) {
         } catch {
           a = "{}";
         }
+        a = stripTerminalEscapes(a);
         if (a.length > 80) a = a.slice(0, 77) + "…";
         process.stderr.write(gray(`[tool] ${tool.name}(${a})\n`));
       },
       onToolEnd: (tool, args, result) => {
-        const first = String(result || "").split("\n")[0].slice(0, 120);
-        process.stderr.write(result.startsWith("ERROR") ? red(`  ↳ ${first}\n`) : dim(`  ↳ ${first}\n`));
+        const first = stripTerminalEscapes(result).split("\n")[0].slice(0, 120);
+        process.stderr.write(String(result || "").startsWith("ERROR") ? red(`  ↳ ${first}\n`) : dim(`  ↳ ${first}\n`));
       },
-      onWarn: (m) => process.stderr.write(red(m + "\n")),
-      onInfo: (m) => process.stderr.write(gray(m + "\n")),
+      onWarn: (m) => process.stderr.write(red(stripTerminalEscapes(m) + "\n")),
+      onInfo: (m) => process.stderr.write(gray(stripTerminalEscapes(m) + "\n")),
       onStatus: (m) => {
         if (String(m).includes("tok")) process.stderr.write(gray(m + "\n"));
       },

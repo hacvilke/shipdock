@@ -255,17 +255,17 @@ fragile controls; Info = design observations / hygiene.
 | A-07 | Medium | Plugin specs auto-load from cloned repos; interactive gating is sound, but command tools classify `write` (not destructive) so yolo/headless auto-approve executes them, and model args can occupy argv slots of the allowlisted `roforge` binary. | C7.1–C7.4 |
 | A-10 | Medium | SSRF residuals upgraded: **IPv4-mapped IPv6 loopback bypass in both implementations** (`[::ffff:7f00:1]` fetched), CGNAT/benchmark/reserved/broadcast/documentation ranges fetched, DNS-rebinding TOCTOU by construction. Core guard + redirect revalidation verified. | C3.1–C3.4 |
 | A-16 | Medium | Six divergent `safeJoin` copies are the root cause of A-01; per-tool fixes would re-diverge. Architectural. | A grep + B1 |
-| A-05 (+B-04) | Low | Parser/walk recursion crash at depth ≥3453 — catchable tool errors, no data loss (parse precedes write); downgraded from candidate Medium. | B3 + threshold search |
+| A-05 (+B-04) | Low | **Fixed (post-G, 0.27.0)** — typed 2000-level depth cap in parser + serializer; iterative `itemToNode`/`walk`/`linkParents`/`renumberReferents`; extract recursion bounded by the cap (depth-1990 probe: clean ENAMETOOLONG at FS limits, no RangeError); phase5g A-05 |
 | A-08 | Low | Bridge silently truncates >16MiB results ⇒ misleading `"bad json"`; no explicit slow-request timeouts (Node defaults, loopback+token). | C8.1/C8.2 |
 | A-09 (+B-08/B-14/B-16) | Low | Corrupt-journal family: silent-empty → overwrite, junk entries crash `createTask`, corrupt txn journals invisible to listing/recovery, sync state passthrough of non-objects. | B8 batteries |
 | A-11 | Low | Server rate-limiter keys never evicted (+6.8MB/30k keys measured); growth reachable via open registration. | C2.1 |
-| A-12 | Low | Terminal escape injection confirmed: raw ESC[2J/OSC-8/colour pass through markdown + tool-result rendering (filenames, web/model content). Approval prompt itself is ESC-safe (JSON escaping). | C4.1/C4.2 |
-| A-14 (+C-02) | Low | Approval integrity: prompt truncates args at ~100 chars hiding decisive suffixes; non-destructive class (incl. `project_run`, plugin commands) auto-approves headless/yolo by design. Interactive destructive prompts are fail-closed headless. | C4.3 + session code |
+| A-12 | Low | **Fixed (post-G, 0.27.0)** — `stripTerminalEscapes` (`util.js`) applied at every TUI sink (streamed text, tool args/results, info/warn, approval) and the one-shot `chat` UI; phase5g A-12 ×2 |
+| A-14 (+C-02) | Low | **Fixed (post-G, 0.27.0)** — approval prompt displays the complete args (wrapped block for long targets), escapes stripped; phase5g A-14 |
 | B-05 | Low | Silent XML corruption: entity-like literals in CDATA script text decoded on round-trip (`&amp;`→`&`); binary exact. Downgraded from candidate Medium (narrow trigger). | B5 + F4 |
-| B-06 | Low | XML parser accepts truncated/unclosed documents as partial places (silent data-loss risk on re-save). | B3/F6 |
-| B-07 | Low | Agent loop throws uncaught TypeErrors on malformed provider results instead of clean `{ok:false}`. | B7.3/B7.4 |
-| B-09 | Low | Aborted/timed-out shell children keep executing side effects after the agent believes they stopped. | B8/F8 |
-| B-11 | Low | Provider error bodies echo API keys verbatim through classifyHttpError → adapters → session onWarn (terminal/transcript exposure of own key; OpenAI-style errors echo keys by design). Doctor/publish/vault layers verified clean by contrast. | C5.1–C5.4 |
+| B-06 | Low | **Fixed (post-G, 0.27.0)** — EOF with open elements throws a typed truncation error in `parseXml`; phase5g B-06 |
+| B-07 | Low | **Fixed (post-G, 0.27.0)** — `runAgent` shape-validates provider results (usage/text coercion, malformed tool calls filtered, null result → clean `{ok:false}`); phase5g B-07 ×2 |
+| B-09 | Low | **Fixed (post-G, 0.27.0)** — `runShell`/`runFile` wire the caller's AbortSignal to a process-group kill (SIGTERM, SIGKILL after 400 ms grace); timeout uses the same path; phase5g B-09. Bridge-plugin-side execution remains under the 4A live gate |
+| B-11 | Low | **Fixed (post-G, 0.27.0)** — `redactSecrets` in `classifyHttpError` (all six adapter call sites pass their key) + `secretsFromConfig` scrub on the agent `onError` path; phase5g B-11 ×2 |
 | A-13 | Info | Unauthenticated `/health` (counts only), server CORS `*`, bridge 500 echoes `e.message` to authenticated loopback clients. | C1.9 + A reads |
 | A-15 | Info | Bridge Bearer token ≡ arbitrary Studio Luau execution — by-design loopback trust; custody (0700 dir/0600 config) verified sound in prior phases. | A reads + C8 |
 | A-17 | Info | Live integrations still unverified anywhere (Studio, MCP, real DataStores, Open Cloud live, local providers, Pro) — Phase 5F prerequisites, never claimable from mocks. | A–C category discipline |
@@ -784,11 +784,11 @@ exit 0). Nothing in G is live-external; the 4A items stay OPEN.
 | D-03 | Low | **Fixed** — malformed-journal guards in recover/rollback; phase5g D-03, D-probe D3.2/D3.4 |
 | D-04 | Low | **Fixed** — backup confinement to txn backup dir; phase5g D-03, D-probe D3.5 |
 | D-05 | Low | **Fixed** — bridge shape normalization in `resolveConfig`; phase5g A-03/D-05 |
-| D-06 | Low | Open — `packWorkdir` silently packs an emptied script. Fix shape: refuse empty/missing Source at pack time |
+| D-06 | Low | **Fixed (post-G, 0.27.0)** — `packWorkdir` refuses to pack an emptied file over non-empty existing Source (new empty scaffolds for new nodes still allowed); phase5g D-06 |
 | D-07 | Info | Open (accepted) — memory journal fails soft but silent, by design |
-| E-02 | Low | Open — `extractPlace` quadratic (per-script search). Fix shape: build the file index once (E-01 pattern) |
+| E-02 | Low | **Fixed (post-G, 0.27.0)** — single-pass basename index for `buildRojoProject` (same first-match precedence); 1600-script place: 37,600 → ~41 directory scans; phase5g E-02 |
 | E-03 | Low | **Fixed** — with E-01 change set |
-| E-04 | Low | Open — sync state-write amplification O(n²) bytes. Fix shape: persist state once per apply, not per file |
+| E-04 | Low | **Fixed (post-G, 0.27.0)** — sync journal batched (persist every 25 ops, flushed on failure exits + final save); 60-op sync: 62 → 4 state writes; phase5g E-04 |
 | F-02 | Low | **Fixed** — timeout plumbing + sync floor; phase5g F-02 ×2 |
 | A-13 | Info | Open (accepted) — unauthenticated `/health` counts, CORS `*` on a non-browser API, bridge 500 echo to authenticated loopback clients |
 | A-15 | Info | Accepted by design — bridge token ≡ Studio execution is the documented loopback trust model (custody verified sound) |
@@ -802,6 +802,17 @@ exit 0). Nothing in G is live-external; the 4A items stay OPEN.
 **End-of-G register: 0 Critical · 0 High · 0 Medium open · 10 Low
 open · 8 Info open** (22 of 40 fixed, incl. all High/Medium; A-09
 fixed on principal surfaces with the sync-state residual noted).
+
+**Post-G addendum (0.27.0, 2026-12-21):** the 10 open Lows above
+(A-05+B-04, A-12, A-14+C-02, B-06, B-07, B-09, B-11, D-06, E-02,
+E-04) were fixed on user instruction, each reproduced first with a
+failing-before/passing-after regression test in
+`cli/test/phase5g.test.js`. **Register now: 0 Critical · 0 High ·
+0 Medium · 0 Low open · 8 Info open** (32 of 40 fixed; the 8 Info
+(A-13, A-15, A-17, B-10, B-12, B-13, B-15, D-07) remain accepted/
+documented — A-17 is the 4A live gate, still OPEN and unverified
+by anything here). Suites at 0.27.0: CLI 387 pass / 1 skipped /
+388 total; server 26/26.
 
 ### G.3 Verified-sound in G (do-not-regress)
 

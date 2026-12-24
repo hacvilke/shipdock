@@ -8,7 +8,8 @@
 //   • LEGACY (piped output / tests): plain append + \r-spinner, exactly the
 //     pre-LiveRegion behavior.
 import { createRequire } from "node:module";
-import { bold, dim, red, green, yellow, cyan, magenta, gray, wrap, SPINNER_FRAMES, CLEAR_LINE } from "./ansi.js";
+import { bold, dim, red, green, yellow, cyan, magenta, gray, wrap, SPINNER_FRAMES, CLEAR_LINE, COLUMNS } from "./ansi.js";
+import { stripTerminalEscapes } from "../util.js";
 import { parseModelRef, PROVIDERS } from "../config.js";
 import { MarkdownStream, segsToAnsi } from "./markdown.js";
 import { LiveRegion, ATTR } from "./frame.js";
@@ -505,6 +506,9 @@ export class TUI {
   // ---------------- ui event sink (Session) ----------------
 
   onText(delta) {
+    // A-12: streamed model text is untrusted — never let its escape
+    // sequences reach the terminal (see util.stripTerminalEscapes).
+    delta = stripTerminalEscapes(delta);
     this._stopSpinner();
     if (!this._md) this._md = new MarkdownStream();
     const newLines = this._md.pushLines(delta);
@@ -546,6 +550,7 @@ export class TUI {
     } catch {
       argsStr = "{}";
     }
+    argsStr = stripTerminalEscapes(argsStr); // A-12: tool args are model-controlled
     if (argsStr.length > 80) argsStr = argsStr.slice(0, 77) + "…";
     this._toolOutSeq += 1;
     this._toolOutputs.push({ id: this._toolOutSeq, tool: tool.name, args: argsStr, full: "" });
@@ -557,7 +562,9 @@ export class TUI {
 
   onToolEnd(tool, args, result) {
     this._stopSpinner();
-    const r = String(result || "");
+    // A-12: strip once — covers both the inline preview and the stored
+    // full output shown later by /out.
+    const r = stripTerminalEscapes(result);
     const last = this._toolOutputs[this._toolOutputs.length - 1];
     if (last && last.tool === tool.name) last.full = r;
     this._liveCommit(); // "running…" block → history
@@ -576,13 +583,13 @@ export class TUI {
   onInfo(msg) {
     this._stopSpinner();
     this._liveCommit();
-    this.out.write(gray(msg) + "\n");
+    this.out.write(gray(stripTerminalEscapes(msg)) + "\n"); // A-12
   }
 
   onWarn(msg) {
     this._stopSpinner();
     this._liveCommit();
-    this.out.write(red(msg) + "\n");
+    this.out.write(red(stripTerminalEscapes(msg)) + "\n"); // A-12
   }
 
   onStatus(msg) {
@@ -614,8 +621,20 @@ export class TUI {
     } catch {
       target = "{}";
     }
-    if (target.length > 100) target = target.slice(0, 97) + "…";
-    this.out.write(yellow(`  ✋ approve ${name}(${target})? `) + dim("[y]es / [n]o / [a]lways "));
+    // A-12 + A-14: strip escapes, and NEVER truncate the approval
+    // target — a hidden tail is how a benign-looking prefix smuggles
+    // a destructive suffix past the user. Long targets are shown in
+    // full, wrapped across lines.
+    target = stripTerminalEscapes(target);
+    if (target.length <= 100) {
+      this.out.write(yellow(`  ✋ approve ${name}(${target})? `) + dim("[y]es / [n]o / [a]lways "));
+    } else {
+      const body = wrap(target, Math.max(40, COLUMNS() - 6))
+        .split("\n")
+        .map((l) => "    " + l)
+        .join("\n");
+      this.out.write(yellow(`  ✋ approve ${name}(`) + "\n" + body + "\n" + yellow("  )? ") + dim("[y]es / [n]o / [a]lways "));
+    }
     const ans = await this._readChar();
     this.out.write("\n"); // next output starts on a fresh line
     return ans;

@@ -335,9 +335,19 @@ export async function applySync(cwd, { placePath, adapter, direction = "both", o
     done: [],
   };
   saveSyncState(root, state);
+  // E-04: journal progress in batches instead of rewriting the whole
+  // state file per op (O(n²) write amplification on large syncs). The
+  // final save — and the failure exits below — persist the tail; a hard
+  // crash loses at most BATCH-1 marks, and roll-forward re-applies
+  // those ops idempotently.
+  const JOURNAL_BATCH = 25;
+  let marksSinceSave = 0;
   const markDone = (p) => {
     state.pending.done.push(p);
-    saveSyncState(root, state);
+    if (++marksSinceSave >= JOURNAL_BATCH) {
+      marksSinceSave = 0;
+      saveSyncState(root, state);
+    }
   };
 
   const results = [];
@@ -370,6 +380,7 @@ export async function applySync(cwd, { placePath, adapter, direction = "both", o
       markDone(op.path);
       results.push({ path: op.path, action: op.action });
     } catch (e) {
+      saveSyncState(root, state); // E-04: persist batched journal progress before bailing
       return { ok: false, stage: "push", problems: [`push ${op.path}: ${e.message}`, "sync left in 'syncing' state — run recover (roll-forward) or fix the cause and re-plan"], results, plan, state };
     }
   }
@@ -390,6 +401,7 @@ export async function applySync(cwd, { placePath, adapter, direction = "both", o
       { title: `sync pull → ${placeRel}` }
     );
     if (!pullTxn.ok) {
+      saveSyncState(root, state); // E-04: persist batched journal progress before bailing
       return {
         ok: false,
         stage: "pull",

@@ -3,6 +3,33 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.27.0 — 2026-12-21 — Post-G hardening: the last 10 Low findings closed
+
+The ten Low findings left open at 0.26.0 are now fixed, each with a
+regression test that failed before and passes after
+(`cli/test/phase5g.test.js`): deeply nested places get a typed
+2000-level depth cap instead of a stack overflow (parser, serializer,
+and iterative model walks); truncated/unclosed XML is refused
+instead of producing a partial place; malformed provider results
+degrade to a clean agent error instead of throwing; terminal escape
+sequences from model/tool output are stripped at every display sink
+(TUI and one-shot `chat`); the approval prompt now shows the
+complete command instead of a 100-char preview that could hide a
+destructive suffix; aborting a shell tool kills the whole process
+group (SIGTERM → SIGKILL grace) instead of orphaning the child;
+provider error bodies have the caller's own API key redacted before
+they can reach a terminal or transcript; `extract` builds its file
+index once instead of rescanning the tree per script (1600-script
+place: 37,600 directory scans → one walk); packing refuses to
+silently erase a script whose workdir file was emptied; and sync
+journals state in batches instead of rewriting it per operation
+(60-op sync: 62 state writes → 4). Register end-state: 0 Critical ·
+0 High · 0 Medium · 0 Low open · 8 Info open (accepted/documented,
+listed in `PHASE5_TEST_REPORT.md` §G.2). CLI suite: 387 pass /
+1 skipped / 388; server suite: 26/26. The 4A live gates (real
+Studio, ProfileStore-live, publish-live) remain open and are not
+claimed by any of this.
+
 ## 0.26.0 — 2026-12-21 — Phase 5G: final fixes & production readiness
 
 Phase 5 Milestone G (last) fixed the consolidated register in

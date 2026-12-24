@@ -70,6 +70,7 @@ export async function chatStream(cfg, params, events = {}) {
       label: "Gemini",
       providerId: "gemini",
       model: params.model,
+      secrets: [key],
       status: res.status,
       bodyText: text,
       retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
@@ -148,7 +149,7 @@ export async function listModels(cfg, { fetchImpl = fetch } = {}) {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw classifyHttpError({ label: "Gemini", providerId: "gemini", model: null, status: res.status, bodyText: text });
+    throw classifyHttpError({ label: "Gemini", providerId: "gemini", model: null, status: res.status, bodyText: text, secrets: [key] });
   }
   const data = await res.json().catch(() => null);
   const entries = data && Array.isArray(data.models) ? data.models : [];

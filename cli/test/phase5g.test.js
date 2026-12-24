@@ -28,7 +28,15 @@ import crypto from "node:crypto";
 import { bridgeTools } from "../src/tools/studio.js";
 import { createBridgeAdapter } from "../src/tools/sync.js";
 import { BridgeServer } from "../src/bridge/server.js";
-import { findByPath, scriptSource } from "../src/place/model.js";
+import { findByPath, scriptSource, walkAll } from "../src/place/model.js";
+import { runAgent } from "../src/agent.js";
+import { classifyHttpError } from "../src/providers/errors.js";
+import { buildTools } from "../src/tools/index.js";
+import { extractPlace, packWorkdir } from "../src/place/extract.js";
+import { stripTerminalEscapes } from "../src/util.js";
+import { TUI } from "../src/tui/tui.js";
+import { applySync, loadSyncState, snapshotFile, syncStatePath } from "../src/sync.js";
+import { hashSource } from "../src/place/index.js";
 import { fileURLToPath } from "node:url";
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -651,4 +659,304 @@ test("phase5g A-08: >1MiB enqueue body is an explicit 413, not a silent drop", a
   assert.equal(r.status, 413);
   const j = await r.json();
   assert.match(j.error, /too large/i);
+});
+
+// --- Post-G hardening (0.27.0): remaining Low findings ----------------------
+
+// B-06: truncated/unclosed XML must refuse, not parse as a partial place.
+test("phase5g B-06: unclosed-element XML is refused as truncated", async (t) => {
+  const dir = tmpRoot(t);
+  const full = `<roblox version="4">\n<Item class="Folder" referent="0"><Properties><string name="Name">R</string></Properties></Item>\n</roblox>\n`;
+  const truncated = full.replace("</roblox>", ""); // missing root close
+  const f1 = path.join(dir, "trunc1.rbxlx");
+  fs.writeFileSync(f1, truncated);
+  assert.throws(() => parsePlaceFile(f1), /truncated|unclosed/i);
+  const f2 = path.join(dir, "trunc2.rbxlx");
+  fs.writeFileSync(f2, full.slice(0, full.indexOf("</Item>") - 5)); // cut mid-tree
+  assert.throws(() => parsePlaceFile(f2), /truncated|unclosed/i);
+  const ok = path.join(dir, "ok.rbxlx");
+  fs.writeFileSync(ok, full);
+  assert.equal(parsePlaceFile(ok).roots.length, 1, "well-formed file still parses");
+});
+
+// A-05/B-04: deep nesting must not overflow the JS stack (RangeError).
+function deepXml(wraps) {
+  let inner = `<Item class="ModuleScript" referent="999999"><Properties><string name="Name">Leaf</string><string name="Source"><![CDATA[return 1\n]]></string></Properties></Item>`;
+  for (let i = wraps; i >= 1; i--) {
+    inner = `<Item class="Folder" referent="${i}"><Properties><string name="Name">L${i}</string></Properties>${inner}</Item>`;
+  }
+  return `<roblox version="4">\n${inner}\n</roblox>\n`;
+}
+
+test("phase5g A-05: moderately deep places (1200) parse, walk, and rebuild", async (t) => {
+  const dir = tmpRoot(t);
+  const file = path.join(dir, "deep.rbxlx");
+  fs.writeFileSync(file, deepXml(1200));
+  const model = parsePlaceFile(file);
+  let count = 0;
+  walkAll(model.roots, () => count++);
+  assert.equal(count, 1201);
+  const out = path.join(dir, "deep-out.rbxlx");
+  const built = await buildPlaceFile(model, out);
+  assert.equal(built.ok, true);
+  let count2 = 0;
+  walkAll(parsePlaceFile(out).roots, () => count2++);
+  assert.equal(count2, 1201);
+});
+
+test("phase5g A-05: extreme nesting (3000) is a typed error, not a stack overflow", async (t) => {
+  const dir = tmpRoot(t);
+  const file = path.join(dir, "toodeep.rbxlx");
+  fs.writeFileSync(file, deepXml(3000));
+  assert.throws(
+    () => parsePlaceFile(file),
+    (e) => e instanceof Error && !(e instanceof RangeError) && /depth|nesting/i.test(e.message),
+    "must be a typed depth error, not RangeError: Maximum call stack size exceeded"
+  );
+});
+
+// B-07: malformed provider results degrade to clean {ok:false}, never throw.
+test("phase5g B-07: runAgent survives null/string/object-malformed provider results", async () => {
+  const io = {
+    onText() {}, onInfo() {}, onWarn() {}, onStatus() {}, onToolStart() {}, onToolEnd() {},
+    onAssistantDone() {}, onDone() {}, onError() {}, onAborted() {}, onUsage() {},
+    approve: async () => true,
+  };
+  const cfg = { maxIterations: 2, maxTokens: 100 };
+  const hist = () => [{ role: "user", text: "hi" }];
+  const provider = (result) => ({ chatStream: async () => result });
+
+  const a = await runAgent(cfg, provider(null), hist(), "sys", [], io);
+  assert.equal(a.ok, false);
+  assert.equal(a.error, true);
+
+  const b = await runAgent(cfg, provider({ text: "hello", toolCalls: "nope", usage: { input_tokens: 1 } }), hist(), "sys", [], io);
+  assert.equal(b.ok, true);
+  assert.equal(b.text, "hello");
+
+  const c = await runAgent(
+    cfg,
+    provider({ text: "x", toolCalls: [null, { name: 1 }, { id: "1", name: "missing_tool", input: {} }], usage: "bad" }),
+    hist(), "sys", [], io
+  );
+  assert.equal(typeof c.ok, "boolean");
+  assert.equal(typeof c.usage.input_tokens, "number");
+});
+
+// B-09: aborting a shell tool must kill the child (no orphan side effects).
+test("phase5g B-09: aborted project_run child is killed, not orphaned", async (t) => {
+  const dir = tmpRoot(t);
+  const { tools } = await buildTools({ cfg: {}, cwd: dir, bridgeServer: undefined });
+  const run = tools.find((x) => x.name === "project_run");
+  assert.ok(run, "project_run tool exists");
+  const controller = new AbortController();
+  const p = run.execute(
+    { command: "sleep 1.2 && touch marker.txt" },
+    { cwd: dir, cfg: {}, signal: controller.signal }
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  controller.abort();
+  await p; // resolves promptly on abort (killed), not after the sleep
+  await new Promise((r) => setTimeout(r, 1400)); // past the un-aborted completion time
+  assert.equal(fs.existsSync(path.join(dir, "marker.txt")), false, "orphaned shell must not land side effects after abort");
+});
+
+// B-11: provider error text must never echo the caller's own API key.
+test("phase5g B-11: classifyHttpError redacts configured secrets from provider body text", () => {
+  const err = classifyHttpError({
+    label: "OpenAI", providerId: "openai", model: "gpt-x", status: 401,
+    bodyText: "Incorrect API key provided: sk-live-12345. error=invalid_api_key",
+    secrets: ["sk-live-12345"],
+  });
+  assert.ok(!err.message.includes("sk-live-12345"), "key must be redacted from the surfaced error");
+  assert.match(err.message, /\*\*\*/);
+});
+
+test("phase5g B-11: agent onError path redacts cfg key material", async () => {
+  let shown = null;
+  const io = {
+    onText() {}, onInfo() {}, onWarn() {}, onStatus() {}, onToolStart() {}, onToolEnd() {},
+    onAssistantDone() {}, onDone() {}, onAborted() {}, onUsage() {},
+    onError: (m) => { shown = m; },
+    approve: async () => true,
+  };
+  const provider = {
+    chatStream: async () => { throw new Error("401 invalid key sk-agent-999 (echoed by upstream)"); },
+  };
+  const out = await runAgent(
+    { maxIterations: 1, openaiKey: "sk-agent-999" },
+    provider, [{ role: "user", text: "hi" }], "sys", [], io
+  );
+  assert.equal(out.ok, false);
+  assert.ok(shown && !shown.includes("sk-agent-999"), `onError must not surface the key (got: ${shown})`);
+});
+
+// D-06: packing an emptied script file must refuse, not silently erase Source.
+test("phase5g D-06: packWorkdir refuses to erase a script whose file was emptied", async (t) => {
+  const dir = tmpRoot(t);
+  const model = parsePlaceFile(path.join(FIXTURES, "game2.rbxlx"));
+  const work = path.join(dir, "work");
+  extractPlace(model, work);
+  // find any extracted script file and truncate it to empty
+  const stack = [work];
+  let victim = null;
+  while (stack.length && !victim) {
+    const d = stack.pop();
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(full);
+      else if (e.name.endsWith(".lua") && fs.readFileSync(full, "utf8").trim() !== "") victim = full;
+    }
+  }
+  assert.ok(victim, "fixture extract must contain a non-empty script");
+  fs.writeFileSync(victim, "");
+  assert.throws(() => packWorkdir(model, work), /empty|erase/i);
+});
+
+// B-12: terminal escape sequences in model/tool output must never reach
+// the user's terminal (color spoofing, OSC-52 clipboard writes, CR
+// line-overwrite, hyperlinks).
+test("phase5g A-12: stripTerminalEscapes removes CSI/OSC/control sequences, keeps text", () => {
+  assert.equal(stripTerminalEscapes("a \x1b[31mRED\x1b[0m b"), "a RED b");
+  assert.equal(stripTerminalEscapes("x\x1b]52;c;cGFzdGU=\x07y"), "xy", "OSC-52 clipboard payload gone");
+  assert.equal(stripTerminalEscapes("x\x1b]8;;http://evil.example\x1b\\LINK\x1b]8;;\x1b\\y"), "xLINKy");
+  assert.equal(stripTerminalEscapes("overwrite\rFAKE"), "overwriteFAKE", "CR overwrite neutralized");
+  assert.equal(stripTerminalEscapes("keep\n\tthis\x7f\x85"), "keep\n\tthis", "DEL/C1 stripped, LF/TAB kept");
+  assert.equal(stripTerminalEscapes("plain text 123"), "plain text 123");
+  assert.equal(stripTerminalEscapes("trailing esc\x1b"), "trailing esc");
+});
+
+function fakeTUI(t) {
+  const captured = [];
+  const out = { write(s) { captured.push(String(s)); return true; } };
+  const tui = new TUI({}, { out, err: out, live: false });
+  t.after(() => { try { tui._stopSpinner(); } catch { /* ignore */ } });
+  return { tui, text: () => captured.join("") };
+}
+
+test("phase5g A-12: TUI sinks strip escapes from tool results and streamed text", (t) => {
+  const { tui, text } = fakeTUI(t);
+  tui.onToolEnd({ name: "project_read" }, {}, "done VISIBLEMARKER\x1b[2J\x1b]52;c;cGF5bG9hZA==\x07tail");
+  tui.onInfo("info OSC52-START\x1b]52;c;RFhFTklM\x07end");
+  tui.onText("streamed \x1b[31mREDMARK\x1b[0m and \x1b]8;;http://bad.example\x07LINKTEXT\x1b]8;;\x07 done\n");
+  const all = text();
+  assert.ok(!all.includes("cGF5bG9hZA"), "OSC payload must not reach the terminal");
+  assert.ok(all.includes("VISIBLEMARKER"), "visible tool text survives");
+  assert.ok(!all.includes("[2J"), "CSI erase-screen must not reach the terminal");
+  assert.ok(!all.includes("RFhFTklM"), "onInfo payload stripped");
+  assert.ok(!all.includes("http://bad.example"), "OSC-8 hyperlink target stripped");
+  assert.ok(all.includes("REDMARK") && all.includes("LINKTEXT"), "visible text survives");
+});
+
+// C-04: the approval prompt must show the FULL command — a truncated
+// preview lets a benign prefix hide a destructive suffix.
+test("phase5g A-14: approval prompt shows the complete command tail", async (t) => {
+  const { tui, text } = fakeTUI(t);
+  tui._readChar = async () => true;
+  const longCmd = "rojo build -o game.rbxlx " + "x".repeat(400) + " && rm -rf /important";
+  const ok = await tui.promptApproval("project_run", { command: longCmd });
+  assert.equal(ok, true);
+  const shown = text();
+  assert.ok(shown.includes("rm -rf /important"), "approval must reveal the command tail, not truncate it");
+  assert.ok(shown.includes("rojo build"), "approval shows the command head too");
+  // escapes inside the args must be stripped before display (B-12)
+  const { tui: tui2, text: text2 } = fakeTUI(t);
+  tui2._readChar = async () => true;
+  await tui2.promptApproval("project_run", { command: "echo \x1b[31mFAKE\x1b[0m" });
+  assert.ok(!text2().includes("\x1b[31m"), "approval target escapes stripped");
+  assert.ok(text2().includes("FAKE"), "approval target text still visible");
+});
+
+// C-03: extract must not rescan the whole output tree per script when
+// building the Rojo project index (quadratic on large projects).
+test("phase5g E-02: extract indexes files once (bounded directory scans)", (t) => {
+  const dir = tmpRoot(t);
+  let xml = `<roblox><External>null</External><External>nil</External><Item class="DataModel" referent="RBX0"><Properties><string name="Name">Game</string></Properties><Item class="ServerScriptService" referent="RBX1"><Properties><string name="Name">ServerScriptService</string></Properties>`;
+  let ref = 2;
+  for (let f = 0; f < 40; f++) {
+    xml += `<Item class="Folder" referent="RBX${ref++}"><Properties><string name="Name">Folder${f}</string></Properties>`;
+    for (let i = 0; i < 40; i++) {
+      xml += `<Item class="Script" referent="RBX${ref++}"><Properties><string name="Name">Script${f}_${i}</string><ProtectedString name="Source">-- s${f}-${i}</ProtectedString></Properties></Item>`;
+    }
+    xml += `</Item>`;
+  }
+  xml += `</Item></Item></roblox>`;
+  const place = path.join(dir, "big.rbxlx");
+  fs.writeFileSync(place, xml);
+  const model = parsePlaceFile(place);
+  const work = path.join(dir, "work");
+  const orig = fs.readdirSync;
+  let scans = 0;
+  fs.readdirSync = (...a) => { scans++; return orig(...a); };
+  let summary;
+  try {
+    summary = extractPlace(model, work);
+  } finally {
+    fs.readdirSync = orig;
+  }
+  assert.ok(summary.files.length > 1000, "extract wrote the script files");
+  assert.ok(scans < 500, `directory scans must be ~O(dirs), got ${scans}`);
+  // every $path in the Rojo project must resolve to a real file
+  const rojo = JSON.parse(fs.readFileSync(path.join(work, "default.project.json"), "utf8"));
+  let paths = 0;
+  const visit = (o) => {
+    if (o && typeof o === "object") {
+      if (typeof o.$path === "string") { paths++; assert.ok(fs.existsSync(path.join(work, o.$path)), `$path resolves: ${o.$path}`); }
+      for (const v of Object.values(o)) visit(v);
+    }
+  };
+  visit(rojo.tree);
+  assert.equal(paths, 1600);
+});
+
+// D-02: sync must not rewrite the whole state journal per operation
+// (write amplification grows quadratically with project size).
+test("phase5g E-04: applySync batches state journal writes", async (t) => {
+  const dir = tmpRoot(t);
+  let xml = `<roblox><External>null</External><External>nil</External><Item class="DataModel" referent="RBX0"><Properties><string name="Name">Game</string></Properties><Item class="ServerScriptService" referent="RBX1"><Properties><string name="Name">ServerScriptService</string></Properties>`;
+  for (let i = 0; i < 60; i++) {
+    xml += `<Item class="Script" referent="RBX${i + 2}"><Properties><string name="Name">Push${i}</string><ProtectedString name="Source">-- v2 ${i}</ProtectedString></Properties></Item>`;
+  }
+  xml += `</Item></Item></roblox>`;
+  const placeRel = "game.rbxlx";
+  fs.writeFileSync(path.join(dir, placeRel), xml);
+  // studio side: same paths, older sources; baseline journal = studio hashes
+  const fileMap = snapshotFile(path.join(dir, placeRel));
+  const studioEntries = [];
+  const journal = {};
+  for (const [p, rec] of fileMap) {
+    const v1 = rec.source.replace("-- v2", "-- v1");
+    studioEntries.push({ path: p, className: rec.className, source: v1 });
+    journal[p] = { hash: hashSource(v1), className: rec.className, syncedAt: new Date().toISOString(), direction: "both" };
+  }
+  const stateFile = syncStatePath(dir, placeRel);
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  fs.writeFileSync(stateFile, JSON.stringify({
+    placePath: placeRel, status: "idle", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    lastSyncAt: null, pending: null, scripts: journal,
+  }, null, 2));
+  const writes = [];
+  const adapter = {
+    async listScripts() { return studioEntries.map((e) => ({ ...e })); },
+    async writeScript(p, source) { writes.push([p, source]); },
+    async deleteScript() { throw new Error("unexpected delete"); },
+  };
+  const origWrite = fs.writeFileSync;
+  let journalWrites = 0;
+  fs.writeFileSync = (p, ...rest) => {
+    if (String(p).includes(`${path.sep}.shipdock${path.sep}`)) journalWrites++;
+    return origWrite(p, ...rest);
+  };
+  let result;
+  try {
+    result = await applySync(dir, { placePath: placeRel, adapter, direction: "push" });
+  } finally {
+    fs.writeFileSync = origWrite;
+  }
+  assert.equal(result.ok, true, `sync should succeed: ${JSON.stringify(result.problems || [])}`);
+  assert.equal(writes.length, 60, "all 60 pushes reached the adapter");
+  assert.ok(journalWrites <= 6, `state journal writes must be batched (got ${journalWrites} for 60 ops)`);
+  const state = loadSyncState(dir, placeRel);
+  assert.equal(state.status, "idle");
+  assert.equal(Object.keys(state.scripts).length, 60);
 });

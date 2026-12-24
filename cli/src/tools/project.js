@@ -171,8 +171,8 @@ export function projectTools({ cwd, luauAnalyzePath }) {
         additionalProperties: false,
       },
       requiresApproval: true,
-      execute: async (args) => {
-        const { code, out } = await runShell(String(args.command), root, 60000);
+      execute: async (args, ctx) => {
+        const { code, out } = await runShell(String(args.command), root, 60000, ctx?.signal);
         const status = code === 0 ? "OK" : `exit ${code}`;
         return `[${args.command}]\n${status}\n${truncate(out, 8000)}`;
       },
@@ -187,10 +187,10 @@ export function projectTools({ cwd, luauAnalyzePath }) {
             required: ["path"],
             additionalProperties: false,
           },
-          execute: async (args) => {
+          execute: async (args, ctx) => {
             const abs = safeJoin(root, args.path);
             if (!fs.existsSync(abs)) throw new Error(`no such file: ${args.path}`);
-            const { code, out } = await runFile(luauAnalyzePath, [abs], root, 30000);
+            const { code, out } = await runFile(luauAnalyzePath, [abs], root, 30000, ctx?.signal);
             return code === 0 ? "No analyzer issues found." : truncate(out, 6000);
           },
         }
@@ -198,24 +198,59 @@ export function projectTools({ cwd, luauAnalyzePath }) {
   ].filter(Boolean);
 }
 
+// B-09: shared exec wrapper that actually stops the work when aborted
+// or timed out. The child runs in its own process group (detached) so
+// termination reaches grandchildren too (`sh -c "sleep 5 && touch x"` —
+// killing only sh would orphan the sleep and still land the touch).
+// SIGTERM first, SIGKILL after a grace window; both time-out and the
+// caller's AbortSignal funnel through the same terminate path.
+function killTree(child, signal) {
+  if (!child) return;
+  if (child.pid != null) {
+    try { process.kill(-child.pid, signal); return; } catch { /* fall through */ }
+  }
+  try { child.kill(signal); } catch { /* already gone */ }
+}
+
+function execWithSignal(file, argv, { cwd, timeoutMs = 0, maxBuffer = 8 * 1024 * 1024 }, signal) {
+  return new Promise((resolve) => {
+    const child = execFile(file, argv, { cwd, maxBuffer, detached: true }, (err, stdout, stderr) => {
+      cleanup();
+      const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
+      resolve({ code, out: [stdout, stderr].filter(Boolean).join("\n") || "(no output)" });
+    });
+    let timer = null;
+    let grace = null;
+    const terminate = () => {
+      killTree(child, "SIGTERM");
+      grace = setTimeout(() => killTree(child, "SIGKILL"), 400);
+      grace.unref?.();
+    };
+    const onAbort = () => terminate();
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (grace) clearTimeout(grace);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    };
+    if (timeoutMs > 0) {
+      timer = setTimeout(terminate, timeoutMs);
+      timer.unref?.();
+    }
+    if (signal) {
+      if (signal.aborted) terminate();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+}
+
 // argv execution WITHOUT a shell (A-02): the file path is passed as a
 // single argv entry, so crafted filenames (quotes, $(), backticks) can
 // never break out into shell injection. Used by luau_analyze only —
 // project_run intentionally runs a user command through the shell.
-function runFile(file, argv, cwd, timeoutMs) {
-  return new Promise((resolve) => {
-    execFile(file, argv, { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
-      resolve({ code, out: [stdout, stderr].filter(Boolean).join("\n") || "(no output)" });
-    });
-  });
+function runFile(file, argv, cwd, timeoutMs, signal) {
+  return execWithSignal(file, argv, { cwd, timeoutMs }, signal);
 }
 
-function runShell(command, cwd, timeoutMs) {
-  return new Promise((resolve) => {
-    execFile("/bin/sh", ["-c", command], { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
-      resolve({ code, out: [stdout, stderr].filter(Boolean).join("\n") || "(no output)" });
-    });
-  });
+function runShell(command, cwd, timeoutMs, signal) {
+  return execWithSignal("/bin/sh", ["-c", command], { cwd, timeoutMs }, signal);
 }

@@ -141,23 +141,30 @@ export function extractPlace(model, outDir) {
 // shipdock build; Rojo inline-property fidelity is intentionally not faked.
 function buildRojoProject(model, outDir) {
   const tree = { $className: "DataModel" };
+  // E-02: index the extract dir ONCE (basename -> first path in the
+  // same stack-walk order the old per-script search used). The old
+  // findScriptFile-per-script rescanned the whole tree for every
+  // script — O(scripts × files), 37k+ directory scans on a 1600-script
+  // place.
+  const fileIndex = indexExtractFiles(outDir);
   const convert = (node) => {
     const base = safeSegment(node.name || node.className, node.className);
     if (isScript(node)) {
-      return { $path: path.relative(outDir, findScriptFile(outDir, node, base)) };
+      const fileName = base + SCRIPT_SUFFIX[node.className];
+      return { $path: path.relative(outDir, fileIndex.get(fileName) || path.join(outDir, fileName)) };
     }
     const obj = { $className: node.className };
     for (const c of node.children) obj[safeSegment(c.name || c.className, c.className)] = convert(c);
-    void base;
     return obj;
   };
   for (const root of model.roots) tree[safeSegment(root.name || root.className, root.className)] = convert(root);
   return { name: "shipdock-extract", tree };
 }
 
-function findScriptFile(outDir, node, base) {
-  // Search the extract dir for this script's file (written just before).
-  const suffix = SCRIPT_SUFFIX[node.className];
+// Single stack walk of the extract dir: first-seen basename wins
+// (identical precedence to the previous per-script search).
+function indexExtractFiles(outDir) {
+  const byBasename = new Map();
   const stack = [outDir];
   while (stack.length) {
     const dir = stack.pop();
@@ -170,10 +177,10 @@ function findScriptFile(outDir, node, base) {
     for (const e of entries) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) stack.push(p);
-      else if (e.name === base + suffix) return p;
+      else if (!byBasename.has(e.name)) byBasename.set(e.name, p);
     }
   }
-  return path.join(outDir, base + suffix);
+  return byBasename;
 }
 
 // ------------------------------------------------------------------- pack ---
@@ -248,7 +255,9 @@ export function packWorkdir(model, workDir, { prune = false } = {}) {
     updated.push(p);
   };
 
-  const processDir = (dir, parentNode, parentPath) => {
+  const processDir = (dir, parentNode, parentPath, depth = 0) => {
+    // A-05: bound workdir recursion (hostile/looping directory trees).
+    if (depth > 2000) throw new Error(`workdir nesting exceeds 2000 levels at ${dir} — refusing to pack`);
     let entries = [];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -278,7 +287,7 @@ export function packWorkdir(model, workDir, { prune = false } = {}) {
         seenNodes.add(node);
         handled.add(node);
         applyMeta(node, meta, stats);
-        processDir(full, node, nodePath);
+        processDir(full, node, nodePath, depth + 1);
         continue;
       }
       if (!e.isFile()) continue;
@@ -300,8 +309,14 @@ export function packWorkdir(model, workDir, { prune = false } = {}) {
         handled.add(node);
         const meta = readJsonIf(path.join(dir, `${base}.shipdock.json`)) || readJsonIf(path.join(dir, `${base}.meta.json`));
         if (meta) applyMeta(node, meta, stats);
-        setSource(node, fs.readFileSync(full, "utf8"), nodePath);
-        void existed;
+        const source = fs.readFileSync(full, "utf8");
+        // D-06: an emptied/truncated workdir file must not silently erase
+        // the script's existing Source. (A brand-new empty scaffold file
+        // for a node that didn't exist before is still allowed.)
+        if (existed && source.trim() === "" && scriptSource(node).trim() !== "") {
+          throw new Error(`refusing to pack empty script file ${path.relative(workDir, full)} — it would erase the existing source of ${nodePath} (file truncated?)`);
+        }
+        setSource(node, source, nodePath);
         continue;
       }
       if (e.name.endsWith(".instance.json")) {

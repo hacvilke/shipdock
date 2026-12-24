@@ -46,16 +46,28 @@ export function propValue(node, name) {
 }
 
 export function linkParents(node, parent = null) {
-  node.parent = parent;
-  for (const c of node.children) linkParents(c, node);
+  // A-05: iterative (explicit stack) — recursion overflowed on deep trees.
+  const stack = [[node, parent]];
+  while (stack.length) {
+    const [nd, par] = stack.pop();
+    nd.parent = par;
+    for (let i = nd.children.length - 1; i >= 0; i--) stack.push([nd.children[i], nd]);
+  }
   return node;
 }
 
 // Depth-first walk. fn(node, path) — path is dotted "Service.A.B" from a root.
+// A-05: iterative pre-order with an explicit stack (same visit order as
+// the previous recursion), so deep trees cannot overflow the JS stack.
 export function walk(node, fn, path = "") {
-  const here = path ? `${path}.${node.name || node.className}` : node.name || node.className;
-  fn(node, here);
-  for (const c of node.children) walk(c, fn, here);
+  const stack = [[node, path]];
+  while (stack.length) {
+    const [nd, p] = stack.pop();
+    const here = p ? `${p}.${nd.name || nd.className}` : nd.name || nd.className;
+    fn(nd, here);
+    const kids = nd.children || [];
+    for (let i = kids.length - 1; i >= 0; i--) stack.push([kids[i], here]);
+  }
 }
 
 export function walkAll(roots, fn) {

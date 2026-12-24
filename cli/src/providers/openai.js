@@ -162,6 +162,7 @@ export function createCompatibleChatStream({ label, providerId, keyOf, baseOf, k
         model: params.model,
         status: res.status,
         bodyText: text,
+        secrets: [apiKey],
         retryAfterSeconds: res.headers && typeof res.headers.get === "function" ? Number(res.headers.get("retry-after")) || 0 : 0,
       });
     }
@@ -258,7 +259,7 @@ export async function listModelsForCompat({ label, providerId, apiKey, baseUrl, 
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw classifyHttpError({ label, providerId, model: null, status: res.status, bodyText: text });
+    throw classifyHttpError({ label, providerId, model: null, status: res.status, bodyText: text, secrets: [apiKey] });
   }
   const data = await res.json().catch(() => null);
   const entries = data && Array.isArray(data.data) ? data.data : [];

@@ -150,10 +150,29 @@ Headline results (full register B-01…B-16 in `PHASE5_TEST_REPORT.md` §B.2):
 - Phase 4 complete (B–G shipped 0.14.0–0.19.0); Milestone 4A live items remain OPEN (Studio/bridge/MCP/ProfileStore-live/Open-Cloud-live/local-provider-live/Pro-live) — now tracked as Phase 5 F prerequisites (§F in test report). Phase 5 B is next and needs no external dependencies.
 - Known Phase 4 limitations stand (vault has no OS keychain; publish 409 ambiguity; shallow tool-arg validation; naming/trust patterns) — the Phase 5 test report cross-references them where the matrix picks them up.
 
+## Post-G fix round (0.27.0) — the last 10 Lows closed
+
+On user instruction (2026-12-21), the 10 Low findings left open at
+0.26.0 were fixed, each reproduced first (failing test) then fixed
+minimally with the test passing after; details + measurements in
+`PHASE5_TEST_REPORT.md` §G.2 addendum. In short: A-05/B-04 typed
+2000-level depth cap + iterative walks; B-06 truncated-XML refusal;
+B-07 `runAgent` provider-result shape validation; A-12
+`stripTerminalEscapes` at all terminal sinks; A-14 full-command
+approval display; B-09 AbortSignal → process-group kill for shell
+tools; B-11 provider-error key redaction (adapters + agent path);
+D-06 empty-script pack refusal; E-02 one-pass extract file index
+(37,600 → ~41 scans at 1600 scripts); E-04 batched sync journal
+(62 → 4 writes per 60-op sync). **Register: 0 Critical · 0 High ·
+0 Medium · 0 Low · 8 Info open** (accepted/documented). Suites:
+CLI 387 pass / 1 skipped / 388; server 26/26. Version 0.27.0;
+published to npm as `roforge-cli` (replacing the stale 0.3.25).
+4A live gates remain OPEN — nothing here claims them.
+
 ## Next-session instructions
 
-1. Read this file, `PHASE5_TEST_REPORT.md` (esp. §G.2 dispositions + §C.2/§D.2/§E.2/§F.2 registers), `PHASE4_PROGRESS.md`, skim `PHASE3_PROGRESS.md`. Verify baseline: `--version` = `shipdock 0.26.0`; `cd cli && npm test` expecting **374 pass / 1 skipped / 375 total**; `cd server && npm test` expecting **26 pass**. Investigate deviations first. Work is committed/pushed per user instruction (2026-12-21); still do not commit further work without explicit instruction.
-2. **Phase 5 is complete — there is no Milestone H.** Open work, only if the user directs it: (a) the 10 Low + 8 Info in §G.2, each with a recorded fix shape (suggested order: B-06 truncated-XML strictness, B-07 agent result validation, B-09 shell-abort kill wiring, B-11 provider-error key redaction, E-02 extract file-index, E-04 sync state batching, A-12/A-14 terminal/approval display, A-05/B-04 depth caps); (b) the **4A live gate** — Studio sync/bridge-plugin live, ProfileStore-live, publish-live (401/404 + scoped `universe-places:write` key), recovery drills — needs the user's Studio + throwaway universe/place + scoped credentials; never claim these from mocks. Same rules as always: reproduce → minimal fix → regression test (failing before/passing after) → suites green; never weaken a failing test; mock/local/live labelled honestly.
+1. Read this file, `PHASE5_TEST_REPORT.md` (esp. §G.2 dispositions + post-G addendum + §C.2/§D.2/§E.2/§F.2 registers), `PHASE4_PROGRESS.md`, skim `PHASE3_PROGRESS.md`. Verify baseline: `--version` = `shipdock 0.27.0`; `cd cli && npm test` expecting **387 pass / 1 skipped / 388 total**; `cd server && npm test` expecting **26 pass**. Investigate deviations first. Work through 0.27.0 is committed/pushed per user instruction (2026-12-21); still do not commit further work without explicit instruction.
+2. **Phase 5 is complete — there is no Milestone H.** All Critical/High/Medium/Low findings are closed; the only open items are the 8 Info (accepted/documented in §G.2) and the **4A live gate** — Studio sync/bridge-plugin live, ProfileStore-live, publish-live (401/404 + scoped `universe-places:write` key), recovery drills — which needs the user's Studio + throwaway universe/place + scoped credentials; never claim these from mocks. Same rules as always: reproduce → minimal fix → regression test (failing before/passing after) → suites green; never weaken a failing test; mock/local/live labelled honestly.
 3. Testing rules (§10): deterministic seeds; minimal failing inputs as fixtures; mock vs local-integration vs live labelled everywhere; never weaken a failing test to go green; ProfileStore Mock never reported as live verification; no production player keys ever.
 4. Fixes during D: targeted, minimal, regression-tested only (consolidation in G); no rewrites. Readability (§11) on every line.
 5. End of session: update both Phase 5 files (per-finding dispositions: fixed/open + regression-test refs; final register tally), bump version to the final Phase 5 version, Milestone Report + Next Session (Phase 5 complete; 4A live items + any unfixed findings carried explicitly), then **STOP**. There is no Milestone H — do not invent one.

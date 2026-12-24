@@ -73,6 +73,27 @@ function shortBodyText(bodyText) {
   return text.length > 300 ? text.slice(0, 300) + "…" : text;
 }
 
+// B-11: some providers echo the caller's key back inside error bodies
+// (OpenAI-style invalid-key errors do this by design). Anything derived
+// from a response body must be scrubbed of configured secret material
+// before it can reach a terminal, transcript, or log.
+export function redactSecrets(text, secrets = []) {
+  let out = String(text ?? "");
+  for (const s of secrets) {
+    if (typeof s === "string" && s.length >= 8) out = out.split(s).join("***");
+  }
+  return out;
+}
+
+/** Collect plausible secret values from a resolved config object. */
+export function secretsFromConfig(cfg = {}) {
+  const vals = [];
+  for (const [k, v] of Object.entries(cfg || {})) {
+    if (typeof v === "string" && v.length >= 8 && /key|token|secret/i.test(k)) vals.push(v);
+  }
+  return vals;
+}
+
 /**
  * Turn an HTTP error response into a classified ProviderError.
  *
@@ -81,8 +102,8 @@ function shortBodyText(bodyText) {
  * tokens-per-minute wording) stay in their adapters, which call this only
  * as the generic fallback.
  */
-export function classifyHttpError({ label, providerId, model, status, bodyText = "", retryAfterSeconds = 0 }) {
-  const detail = shortBodyText(bodyText);
+export function classifyHttpError({ label, providerId, model, status, bodyText = "", retryAfterSeconds = 0, secrets = [] }) {
+  const detail = redactSecrets(shortBodyText(bodyText), secrets);
   const base = { providerId, model, status };
 
   if (status === 401 || status === 403) {
