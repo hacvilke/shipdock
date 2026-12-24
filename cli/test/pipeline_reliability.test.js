@@ -109,6 +109,10 @@ const payloadError = () => classifyHttpError({
 const rateError = () => classifyHttpError({
   label: "Groq", providerId: "groq", model: "x", status: 429, bodyText: "Rate limit reached", retryAfterSeconds: 7,
 });
+const tpmError = () => classifyHttpError({
+  label: "Groq", providerId: "groq", model: "openai/gpt-oss-120b", status: 413,
+  bodyText: JSON.stringify({ error: { message: "Request too large for model openai/gpt-oss-120b on tokens per minute (TPM): Limit 8000, Requested 10585. Please try again in 13s." } }),
+});
 
 // ------------------------------------------------------------- TUI lifecycle
 test("tui: recovery retry does not re-render the failed attempt's partial segment", async () => {
@@ -207,6 +211,26 @@ test("recovery: first shrink unloads only tools loaded during this turn; earlier
   assert.ok(s.loadedTools.has(deferredA.name), "tool loaded in an earlier turn is kept");
   assert.ok(!s.loadedTools.has("intel_impact"), "tool loaded during this turn was unloaded");
   assert.ok(warns.some((w) => w.includes("loaded during this turn")), "surgical unload announced truthfully");
+});
+
+test("recovery: TPM wait earns its retry even after the unload rung ran first (live-smoke regression)", async (t) => {
+  // Live Groq shape: tool_search loads tools -> TPM 413 -> unload retry
+  // still TPM -> only the wait can help. The wait must be followed by a
+  // retry while attempts remain (buckets refill continuously; a single
+  // retry-after can undershoot). Bounded retry-after honoured.
+  const { s, warns } = await makeSession(t, { tokenBudget: 100000 });
+  const provider = fakeProvider([
+    { result: { text: "", toolCalls: [{ id: "c1", name: "tool_search", input: { query: "blast radius impact dependencies" } }], usage: { input_tokens: 10, output_tokens: 2 } } },
+    { throw: tpmError() },
+    { throw: tpmError() },
+    { result: { text: "recovered after wait", toolCalls: [], usage: { input_tokens: 10, output_tokens: 2 } } },
+  ]);
+  stubProvider(s, provider);
+  const out = await s.send("show me the impact");
+  assert.equal(out.ok, true, "post-wait retry succeeds");
+  assert.equal(provider.calls(), 4, "initial x2 iterations + unload retry + post-wait retry");
+  assert.ok(warns.some((w) => w.includes("loaded during this turn")), "unload rung ran first");
+  assert.ok(warns.some((w) => /waiting ~\d+s/.test(w)), "backoff announced");
 });
 
 // ------------------------------------------------------------ tool discovery

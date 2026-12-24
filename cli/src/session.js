@@ -518,7 +518,13 @@ Rejected plugins (tell the user if they ask; fix the JSON and restart): ${this.s
         }
         const waited = await this._sleepAbortable(waitSec * 1000);
         if (!waited || this.aborted) break;
-        if (rateWaits === 1 && attempt === 0) {
+        if (rateWaits <= 2 && attempt < 2) {
+          // A wait always earns its retry while attempts remain: buckets
+          // refill continuously and retry-after can undershoot when
+          // earlier turns' tokens are still ageing out of the minute —
+          // requiring a shrink after the wait gave up exactly when the
+          // wait itself was the only remaining remedy. Still bounded by
+          // the attempt loop above; permanent failures never reach here.
           out = await retry();
           continue;
         }
