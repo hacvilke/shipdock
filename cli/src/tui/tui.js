@@ -29,6 +29,15 @@ for (const p of Object.values(PROVIDERS)) {
   if (p.freeModel) KNOWN_MODELS.add(p.freeModel);
 }
 
+// Diff-aware coloring for /out expansions (place_diff / txn previews).
+function colorDiffLine(line) {
+  if (line.startsWith("+++") || line.startsWith("---")) return bold(line);
+  if (line.startsWith("+")) return green(line);
+  if (line.startsWith("-")) return red(line);
+  if (line.startsWith("@@")) return cyan(line);
+  return line;
+}
+
 export class TUI {
   constructor(session, { out = process.stdout, err = process.stderr, live } = {}) {
     this.session = session;
@@ -54,6 +63,7 @@ export class TUI {
     this._md = null; // active MarkdownStream for the current assistant segment
     this._segLines = []; // completed styled lines for the current segment
     this._statusLabel = "thinking…";
+    this._spinnerStartedAt = 0;
     this._costStatus = null; // final cost line for this turn (plain text)
     this._lastLiveSig = null;
     this._toolOutputs = []; // recent tool outputs, expandable via /out
@@ -283,7 +293,7 @@ export class TUI {
             this.out.write(dim(`no tool call #${n} in the buffer (last ${this._toolOutputs.length} kept)\n`));
           } else {
             this.out.write(cyan(`— #${n} ${entry.tool}(${entry.args})\n`));
-            this.out.write((entry.full || "(no output)") + "\n");
+            this.out.write((entry.full || "(no output)").split("\n").map(colorDiffLine).join("\n") + "\n");
           }
         } else if (!this._toolOutputs.length) {
           this.out.write(dim("no tool calls yet\n"));
@@ -381,7 +391,7 @@ export class TUI {
   // ---------------- turn rendering ----------------
 
   async _runTurn(text) {
-    this.out.write(dim("you> ") + text + "\n");
+    this.out.write(cyan(bold("you> ")) + text + "\n");
     this.busy = true;
     this._resetSegment();
     this._costStatus = null;
@@ -401,7 +411,7 @@ export class TUI {
 
   _printPrompt() {
     this._stopSpinner();
-    this.out.write("> ");
+    this.out.write(cyan("> "));
   }
 
   // ---------------- live-region plumbing ----------------
@@ -415,14 +425,14 @@ export class TUI {
     if (partial) lines.push(partial);
     const first = lines.findIndex((l) => l && l.some((s) => s.text));
     if (first === -1) return [];
-    lines[first] = [{ text: "ShipDock> ", attr: ATTR.MAGENTA }, ...lines[first]];
+    lines[first] = [{ text: "ShipDock> ", attr: ATTR.MAGENTA | ATTR.BOLD }, ...lines[first]];
     return lines;
   }
 
   _statusSegs() {
     if (this._costStatus) return [{ text: this._costStatus, attr: ATTR.DIM }];
     const frame = SPINNER_FRAMES[this.spinnerFrame];
-    return [{ text: frame + " " + this._statusLabel, attr: ATTR.DIM }];
+    return [{ text: frame + " " + this._statusLabel + this._elapsedSuffix(), attr: ATTR.DIM }];
   }
 
   // Redraw the live region (no-op when nothing changed since the last frame).
@@ -470,9 +480,16 @@ export class TUI {
 
   // ---------------- spinner ----------------
 
+  _elapsedSuffix() {
+    if (!this._spinnerStartedAt) return "";
+    const s = Math.floor((Date.now() - this._spinnerStartedAt) / 1000);
+    return s >= 2 ? ` (${s}s)` : "";
+  }
+
   _startSpinner(label = "thinking…") {
     this._stopSpinner();
     this._statusLabel = label;
+    this._spinnerStartedAt = Date.now();
     if (this._liveOK) {
       this.spinnerTimer = setInterval(() => {
         this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
@@ -485,14 +502,14 @@ export class TUI {
       this.out.write(label);
       this.spinnerTimer = setInterval(() => {
         this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length;
-        const len = label.length + 3;
-        this.out.write("\r" + CLEAR_LINE + this.spinnerFrame + " " + label.slice(0, Math.max(0, len - 2)));
+        this.out.write("\r" + CLEAR_LINE + this.spinnerFrame + " " + label + this._elapsedSuffix());
       }, 90);
       this.spinnerTimer.unref && this.spinnerTimer.unref();
     }
   }
 
   _stopSpinner() {
+    this._spinnerStartedAt = 0;
     if (this.spinnerTimer) {
       clearInterval(this.spinnerTimer);
       this.spinnerTimer = null;
@@ -518,7 +535,7 @@ export class TUI {
       this._liveRefresh();
     } else {
       if (!this._assistantHeaderShown) {
-        this.out.write(magenta("ShipDock> "));
+        this.out.write(magenta(bold("ShipDock> ")));
         this._assistantHeaderShown = true;
       }
       if (newLines.length) this.out.write(newLines.map(segsToAnsi).join("\n") + "\n");
@@ -555,7 +572,7 @@ export class TUI {
     this._toolOutSeq += 1;
     this._toolOutputs.push({ id: this._toolOutSeq, tool: tool.name, args: argsStr, full: "" });
     if (this._toolOutputs.length > 30) this._toolOutputs.shift();
-    this.out.write(dim(`  ⚙ [${this._toolOutSeq}] ${tool.name}(${argsStr})`) + "\n");
+    this.out.write(`  ${cyan("⏺")} ${bold(tool.name)}${dim(`(${argsStr})`)} ${dim(`[${this._toolOutSeq}]`)}\n`);
     if (this._liveOK) this.live.begin();
     this._startSpinner("running " + tool.name + "…");
   }
@@ -572,9 +589,9 @@ export class TUI {
     const first = r.split("\n")[0].slice(0, 120);
     const more = (r.length > 120 || r.includes("\n")) && last ? dim(` (more: /out ${last.id})`) : "";
     if (r.startsWith("ERROR")) {
-      this.out.write(dim("    ↳ ") + red(first) + "\n");
+      this.out.write(`    ${red("⎿")} ${red(first)}\n`);
     } else {
-      this.out.write(dim(`    ↳ ${first}`) + more + "\n");
+      this.out.write(`    ${dim("⎿")} ${first}${more}\n`);
     }
     if (this._liveOK) this.live.begin();
     this._startSpinner("thinking…");
@@ -601,7 +618,7 @@ export class TUI {
         this._stopSpinner();
         this._liveRefresh();
       } else if (!this._liveOK) {
-        this.out.write("\n" + gray(m) + "\n");
+        this.out.write("\n" + gray("  " + m) + "\n");
       }
       return;
     }
@@ -626,15 +643,15 @@ export class TUI {
     // a destructive suffix past the user. Long targets are shown in
     // full, wrapped across lines.
     target = stripTerminalEscapes(target);
-    if (target.length <= 100) {
-      this.out.write(yellow(`  ✋ approve ${name}(${target})? `) + dim("[y]es / [n]o / [a]lways "));
-    } else {
-      const body = wrap(target, Math.max(40, COLUMNS() - 6))
-        .split("\n")
-        .map((l) => "    " + l)
-        .join("\n");
-      this.out.write(yellow(`  ✋ approve ${name}(`) + "\n" + body + "\n" + yellow("  )? ") + dim("[y]es / [n]o / [a]lways "));
-    }
+    const innerW = Math.max(24, Math.min(COLUMNS() - 8, 96));
+    const bodyLines = wrap(`${name}(${target})`, innerW).split("\n");
+    const keysText = "[y]es   [n]o   [a]lways";
+    const boxW = Math.max(...bodyLines.map((l) => l.length), keysText.length, `approve ${name}`.length);
+    const top = `  ${yellow("┌─")} ${yellow(`approve ${name}`)} ${yellow("─".repeat(Math.max(1, boxW - name.length - 8)))}`;
+    const rows = bodyLines.map((l) => `  ${yellow("│")} ${l.padEnd(boxW)}`);
+    const keys = `  ${yellow("│")} ${yellow("[y]")}es   ${yellow("[n]")}o   ${yellow("[a]")}lways`;
+    const bot = `  ${yellow("└" + "─".repeat(boxW + 2))}`;
+    this.out.write(top + "\n" + rows.join("\n") + "\n" + keys + "\n" + bot + "\n");
     const ans = await this._readChar();
     this.out.write("\n"); // next output starts on a fresh line
     return ans;

@@ -68,9 +68,9 @@ test("expandable tool output: /out lists and shows full results", () => {
   ui.onToolEnd(tool, {}, "no instances matched (pattern='tree', class='')");
   const all = () => writes.join("");
 
-  assert.match(all(), /⚙ \[1\] forge_find/);
-  assert.match(all(), /⚙ \[2\] forge_find/);
-  assert.match(all(), /↳ found 3 instance\(s\)/);
+  assert.match(all(), /⏺.*forge_find.*\[1\]/);
+  assert.match(all(), /⏺.*forge_find.*\[2\]/);
+  assert.match(all(), /⎿.*found 3 instance\(s\)/);
   assert.match(all(), /more: \/out 1/, "multi-line result gets an expand hint");
   assert.ok(!/more: \/out 2/.test(all()), "single-line result has no hint");
 
@@ -79,8 +79,7 @@ test("expandable tool output: /out lists and shows full results", () => {
   assert.ok(all().includes("workspace.Car.Wheel"));
 
   ui._slash("/out");
-  const tail = all().slice(all().indexOf("[1] forge_find"));
-  assert.match(tail, /\[2\] forge_find — 1 line/);
+  assert.match(all(), /\[2\] forge_find — 1 line/, "/out list shows recent calls with line counts");
 
   ui._slash("/out 99");
   assert.match(all(), /no tool call #99/);

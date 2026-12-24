@@ -3,6 +3,20 @@
 All user-facing changes. Dates are the build date, not a public release —
 ShipDock (formerly RoForge) is pre-1.0.
 
+## 0.29.1 — 2026-12-21 — TUI visual upgrade, usage fix, player-simulation skill
+
+The TUI adopts the visual language of Claude Code/OpenCode without
+changing its renderer or behavior: `⏺` tool calls with bold names and
+dim args, `⎿` result lines, bold-magenta assistant header, cyan user
+echo, a bordered approval box (full target still always shown — the
+A-14 no-truncation guarantee is unchanged), diff coloring (+/-/@@)
+in `/out` expansions, and elapsed seconds on the spinner
+(`thinking… (7s)`). Fixed OpenAI-compatible usage reporting (Groq
+`prompt_tokens` now maps to input tokens — the footer no longer
+reads ↑0 ↓0). New `player-simulation` skill: test gameplay logic
+with fake-player handler tests and Play-Solo auto-drives, with
+honest limits (no headless Roblox client exists) and cleanup rules.
+
 ## 0.29.0 — 2026-12-21 — Deferred tool loading: first turn fits free-tier TPM caps
 
 Sending all ~75 tool schemas on every request cost ~9,200 tokens

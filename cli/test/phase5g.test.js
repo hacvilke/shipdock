@@ -856,7 +856,13 @@ test("phase5g A-14: approval prompt shows the complete command tail", async (t) 
   const longCmd = "rojo build -o game.rbxlx " + "x".repeat(400) + " && rm -rf /important";
   const ok = await tui.promptApproval("project_run", { command: longCmd });
   assert.equal(ok, true);
-  const shown = text();
+  // Layout-insensitive: strip ANSI + approval-box borders, rejoin wrapped
+  // lines — the invariant is that the COMPLETE target text is visible.
+  const shown = text()
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^[\s│┌┐└┘├┤┬┴┼─]+/, "").trimEnd())
+    .join(" ");
   assert.ok(shown.includes("rm -rf /important"), "approval must reveal the command tail, not truncate it");
   assert.ok(shown.includes("rojo build"), "approval shows the command head too");
   // escapes inside the args must be stripped before display (B-12)
